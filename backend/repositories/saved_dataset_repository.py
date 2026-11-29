@@ -86,6 +86,60 @@ def capture_objects(conn, workspace_id):
     )]
 
 
+def workspace_matches_saved_model(conn, workspace, definition, relationship_ids):
+    """Compare model configuration without treating canvas positions as model edits."""
+    if workspace['primary_source_id'] != definition['primary_source_id']:
+        return False
+    current_members = {(member['source_id'], member['alias'], member['role']) for member in workspace['sources']}
+    saved_members = {(member['source_id'], member['alias'], member['role']) for member in definition['memberships']}
+    if current_members != saved_members:
+        return False
+
+    fields = (
+        'left_source_id', 'right_source_id', 'field_pairs_json', 'cardinality',
+        'join_behavior', 'filter_direction', 'is_active', 'is_suggested', 'is_confirmed',
+        'validation_state', 'source_fingerprints_json',
+    )
+    current_relationships = {
+        row['relationship_id']: tuple(row[field] for field in fields)
+        for row in conn.execute(
+            'SELECT * FROM workspace_relationships WHERE workspace_id = ?', (workspace['workspace_id'],),
+        )
+    }
+    saved_relationships = {
+        relationship_ids.get(row['relationship_id']): tuple(row[field] for field in fields)
+        for row in definition['relationships']
+    }
+    return current_relationships == saved_relationships
+
+
+def find_original_activation_with_objects(conn, record):
+    """Find the workspace created in the same transaction as the saved revision."""
+    definition = record['definition']
+    rows = conn.execute('''
+        SELECT workspace.workspace_id FROM data_workspaces workspace
+        JOIN dataset_activation_workspaces activation ON activation.workspace_id = workspace.workspace_id
+        WHERE workspace.created_at = ? AND workspace.name = ? AND workspace.primary_source_id = ?
+          AND workspace.version > 1
+          AND EXISTS (
+            SELECT 1 FROM workspace_business_objects object WHERE object.workspace_id = workspace.workspace_id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM saved_datasets dataset WHERE dataset.workspace_id = workspace.workspace_id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM saved_datasets dataset
+            WHERE dataset.dataset_id <> ? AND dataset.name = workspace.name AND dataset.updated_at = workspace.created_at
+          )
+    ''', (record['updated_at'], record['name'], definition['primary_source_id'], record['dataset_id'])).fetchall()
+    if len(rows) != 1:
+        return None
+    workspace_id = rows[0]['workspace_id']
+    if activation_dependencies(conn, workspace_id) != definition['dependencies']:
+        return None
+    return get_workspace(workspace_id, connection=conn)
+
+
 def restore_workspace(conn, name, definition, timestamp):
     """Copy saved model configuration, retaining original source identities."""
     workspace_id = f'ws_{uuid4().hex}'

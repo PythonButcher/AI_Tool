@@ -1,35 +1,49 @@
 {
   "schema_version": 1,
   "authorized_work": {
-    "name": "Reset the current Analytics session",
+    "name": "Keep Business Object definitions available after reopening",
     "allowed_paths": [
       "project_docs/active/active_gate/README.md",
       "project_docs/active/status/project_execution_status.md",
       "project_docs/active/status/phase_authorization.json",
-      "project_docs/active/ai_hand_off/README.md",
-      "project_docs/active/ai_hand_off/analytics_visual_builder.md",
-      "project_docs/archive/analytics_visual_builder_reviewed_2026_11_27.md",
-      "project_docs/archive/analytics_field_assignment_redesign_return_2026_11_27.md",
-      "project_docs/active/analytics/README.md",
-      "project_docs/active/contracts/analytics_workspace.md",
       "project_docs/active/business_objects/README.md",
-      "project_docs/archive/business_object_record_analytics_checkpoint_2026_11_27.md",
-      "frontend/frontend/src/features/analytics/AnalyticsBuilder.jsx",
-      "frontend/frontend/src/features/analytics/AnalyticsBuilder.css",
-      "frontend/frontend/src/features/analytics/AnalyticsVisualPicker.jsx",
-      "frontend/frontend/src/features/analytics/AnalyticsShell.jsx",
-      "frontend/frontend/src/features/analytics/AnalyticsShell.css",
-      "frontend/frontend/src/features/analytics/AnalyticsShell.test.jsx"
+      "project_docs/active/saved_datasets/README.md",
+      "project_docs/active/reviews/devstream_ui_workflow_inventory.md",
+      "project_docs/archive/README.md",
+      "project_docs/archive/analytics_reset_accepted_2026_11_28.md",
+      "project_docs/archive/data_model_key_checks_accepted_2026_11_28.md",
+      "backend/services/saved_datasets.py",
+      "backend/repositories/saved_dataset_repository.py",
+      "tests/test_saved_datasets.py"
     ]
   },
   "authorization_state": "AUTHORIZED",
   "lifecycle_state": "AWAITING USER ACCEPTANCE",
   "user_implementation_authorization": {
     "approved_by": "User",
+    "approved_at": "2026-11-28",
+    "evidence": "The user paused closeout and reported that saved Business Object definitions disappeared after refreshing again.",
+    "instruction": "Fix the Business Object definition save and reopen workflow, verify the refresh regression, and identify the change that caused it.",
+    "codex_frontend_implementation_authorized": false
+  },
+  "analytics_reset_implementation_authorization": {
+    "approved_by": "User",
     "approved_at": "2026-11-27",
     "evidence": "The user reported Gemini was done and directly asked Codex to add a master reset button on the Analytics page.",
     "instruction": "Add a workspace-level Reset Analytics control that clears current selections and starts a fresh analysis. Reuse existing recovery and preserve saved work and the field-assignment redesign.",
     "codex_frontend_implementation_authorized": true
+  },
+  "analytics_reset_acceptance": {
+    "accepted_by": "User",
+    "accepted_at": "2026-11-28",
+    "scope": "Reset Analytics, the item awaiting acceptance when the user requested the closeout.",
+    "record": "project_docs/archive/analytics_reset_accepted_2026_11_28.md"
+  },
+  "data_model_key_checks_acceptance": {
+    "accepted_by": "User",
+    "accepted_at": "2026-11-28",
+    "scope": "Check keys in the Data Model relationship and Business Object editors.",
+    "record": "project_docs/archive/data_model_key_checks_accepted_2026_11_28.md"
   },
   "business_object_record_analytics_authorization": {
     "approved_by": "User",
@@ -305,7 +319,7 @@
     "scope": "Codex may redesign the AI Chat window hierarchy, header, conversation, composer, results panel and responsive styling while retaining implemented BI and dashboard behavior.",
     "codex_frontend_implementation_authorized": true
   },
-  "diff_baseline": "d1e948b48b85e3ee94aa91299eacd980270f063e",
+  "diff_baseline": "2b2280bca7c62f00f115bf81abbc3d72f09cd41e",
   "authority_kind": "product_review",
   "ai_chat_improvement_authorization": {
     "approved_by": "User",
@@ -579,6 +593,8 @@
     "project_docs/active/future/codex/datastream_business_integration_goal.md",
     "project_docs/archive/data_hub_navigation_rebuild_accepted_2026_11_22.md",
     "project_docs/archive/README.md",
+    "project_docs/archive/analytics_reset_accepted_2026_11_28.md",
+    "project_docs/archive/data_model_key_checks_accepted_2026_11_28.md",
     "project_docs/archive/ml_studio_power_query_opening_superseded_2026_10_01.md",
     "project_docs/active/ai_hand_off/ml_studio_power_query_opening.md",
     "frontend/frontend/src/App.jsx",
@@ -660,5 +676,5 @@
     "project_docs/archive/datastream_hub_platform_entry_accepted_2026_11_25.md"
   ],
   "accepted_change_snapshot": "project_docs/active/status/accepted_change_snapshot.json",
-  "codex_frontend_edits_allowed": true
+  "codex_frontend_edits_allowed": false
 }

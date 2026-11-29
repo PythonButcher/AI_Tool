@@ -8,7 +8,7 @@ Customer with Orders and Equipment with Maintenance are useful verification exam
 
 The [active gate](../active_gate/README.md) names the one executable step. [Execution status](../status/project_execution_status.md) records readiness and ownership. This product area implements the first capability in the [three-project platform strategy](../future/codex/three_project_data_platform_review.md).
 
-The [record-to-Analytics checkpoint](../../archive/business_object_record_analytics_checkpoint_2026_11_27.md) preserves the remaining Phase 3 work while the Analytics authoring improvements have the active gate.
+The [record-to-Analytics checkpoint](../../archive/business_object_record_analytics_checkpoint_2026_11_27.md) preserves the remaining Phase 3 work for resumption.
 
 ## Reuse existing Devstream behavior
 
@@ -28,7 +28,7 @@ Use workspace and source identities from the existing catalog. Validate that sel
 
 The definition service validates and saves configuration in one SQLite transaction. Definitions are scoped to a workspace and stored separately from the workspace canvas. Their IDs remain stable across reads. Creation leaves the workspace and relationship versions intact.
 
-Saving a definition on an activated named dataset preserves that definition when Data Hub reopens the same unchanged model. A named dataset revision records the model snapshot at an explicit Save Dataset. The [saved dataset opening contract](../saved_datasets/README.md#opening-and-inspecting) describes workspace identity and recovery for detached definitions.
+Saving a definition on an activated named dataset preserves that definition when Data Hub reopens the same model. Canvas position edits retain the workspace and definition IDs. A named dataset revision records the model snapshot at an explicit Save Dataset. The [saved dataset opening contract](../saved_datasets/README.md#opening-and-inspecting) describes workspace identity and recovery for detached definitions.
 
 ## Definition API
 

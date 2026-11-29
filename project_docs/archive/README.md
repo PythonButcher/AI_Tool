@@ -16,6 +16,8 @@ Use that folder only when historical detail is explicitly needed.
 
 ## Recent Status History
 
+The user accepted [Reset Analytics](analytics_reset_accepted_2026_11_28.md) and [Data Model Check keys](data_model_key_checks_accepted_2026_11_28.md) on November 28, 2026.
+
 The accepted Data Hub and navigation rebuild is preserved in its [delivery plan](data_hub_navigation_rebuild_accepted_2026_11_22.md).
 
 The [Business Object repair handoff](business_object_definitions_repair_paused_2026_11_22.md) and its Antigravity ownership are preserved for resumption.

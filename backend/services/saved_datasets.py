@@ -394,21 +394,42 @@ def delete_saved_dataset(dataset_id: str) -> None:
             raise SavedDatasetError('saved_dataset_not_found', 'Saved dataset not found.', 404)
 
 
+def _recover_original_activation(conn, record, workspace):
+    definition = record['definition']
+    activation = definition['activation']
+    # Older layout reopens left an untouched replacement. Restore the original
+    # only when the saved revision identifies it and no replacement state is lost.
+    if (workspace is None or workspace['version'] != 1 or workspace['created_at'] <= record['updated_at']
+            or activation['object_ids'] or activation['relationship_ids']
+            or repository.capture_objects(conn, workspace['workspace_id'])
+            or not repository.workspace_matches_saved_model(conn, workspace, definition, {})):
+        return None
+    original = repository.find_original_activation_with_objects(conn, record)
+    if original is None or not repository.workspace_matches_saved_model(conn, original, definition, {}):
+        return None
+    conn.execute('UPDATE saved_datasets SET workspace_id = ? WHERE dataset_id = ?', (
+        original['workspace_id'], record['dataset_id'],
+    ))
+    return original
+
+
 def _open_named(conn, record):
     definition = record['definition']
     _verify_dependencies(conn, definition)
     workspace = get_workspace(record['workspace_id'], connection=conn)
     activation = definition['activation']
-    # Adding a Business Object persists it on this activation without changing
-    # the saved revision or analysis scope. Only missing snapshot objects or
-    # model changes require a replacement, which preserves existing draft IDs.
-    if workspace is not None and workspace['version'] == 1:
+    workspace = _recover_original_activation(conn, record, workspace) or workspace
+    if workspace is not None and workspace['version'] != 1 and not repository.workspace_matches_saved_model(
+        conn, workspace, definition, activation['relationship_ids'],
+    ):
+        workspace = None
+    if workspace is not None and activation['object_ids']:
         object_ids = {row['object_id'] for row in conn.execute(
             'SELECT object_id FROM workspace_business_objects WHERE workspace_id = ?', (workspace['workspace_id'],),
         )}
         if not set(activation['object_ids'].values()).issubset(object_ids):
             workspace = None
-    if workspace is None or workspace['version'] != 1:
+    if workspace is None:
         workspace, relationships, objects = repository.restore_workspace(conn, record['name'], definition, _utc_now())
         activation = {'relationship_ids': relationships, 'object_ids': objects}
         definition = {**definition, 'activation': activation}

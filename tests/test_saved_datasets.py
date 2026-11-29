@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from datetime import datetime, timedelta
 from io import BytesIO
 import json
 from pathlib import Path
@@ -13,6 +14,7 @@ import pandas as pd
 import pytest
 
 from backend.db import backend_db
+from backend.repositories import saved_dataset_repository
 from backend.repositories.source_workspace_repository import get_source_private_locator, get_workspace
 from backend.routes.analysis import analysis_bp
 from backend.routes.analytics import analytics_bp
@@ -159,10 +161,17 @@ def test_definition_survives_named_dataset_reopen_without_another_save(app):
     assert response.status_code == 201, response.get_json()
     definition = response.get_json()['business_object']
 
+    moved = client.patch(f"/api/data-workspaces/{workspace_id}/sources/{uploaded['source']['source_id']}/position", json={
+        'version': opened['workspace']['version'], 'position': {'x': 120, 'y': 90},
+    })
+    assert moved.status_code == 200, moved.get_json()
+    moved_workspace = moved.get_json()['workspace']
+    assert moved_workspace['version'] > opened['workspace']['version']
+
     refreshed = reopen_in_new_process(saved['dataset_id'], expected_revision=saved['revision'])
     assert refreshed['dataset'] == saved
-    assert refreshed['workspace'] == opened['workspace']
-    assert refreshed['analysis_context'] == opened['analysis_context']
+    assert refreshed['workspace'] == moved_workspace
+    assert refreshed['analysis_context'] == {**opened['analysis_context'], 'workspace_version': moved_workspace['version']}
     assert refreshed['identity_map'] == opened['identity_map']
     assert refreshed['capabilities']['save_kind'] == 'model'
     refreshed_path = f"/api/data-workspaces/{refreshed['workspace']['workspace_id']}/business-objects"
@@ -170,13 +179,80 @@ def test_definition_survives_named_dataset_reopen_without_another_save(app):
     assert client.get(f"{refreshed_path}/{definition['object_id']}").get_json() == {
         'business_object': definition,
     }
-    assert execute_analysis_context(opened['analysis_context'])['dataframe']['total'].tolist() == [5]
+    assert execute_analysis_context(refreshed['analysis_context'])['dataframe']['total'].tolist() == [5]
 
     copy_workspace = reopen(client, copy['dataset_id'])['workspace']['workspace_id']
     assert copy_workspace != workspace_id
     assert client.get(f'/api/data-workspaces/{copy_workspace}/business-objects').get_json() == {
         'business_objects': [],
     }
+
+
+def test_named_dataset_recovers_definitions_from_its_original_layout_workspace(app):
+    client = app.test_client()
+    uploaded = upload(client, b'order_id,total\n1,5\n')
+    saved = save(client, **save_request(uploaded['workspace'], 'save-orders'))
+    copy = save(client, **save_request(uploaded['workspace'], 'copy-orders'))
+    original = reopen(client, saved['dataset_id'])['workspace']
+    original_id = original['workspace_id']
+    source_id = original['primary_source_id']
+    response = client.post(f'/api/data-workspaces/{original_id}/business-objects', json={
+        'display_name': 'Order', 'source_id': source_id,
+        'record_key_field': 'order_id', 'relationship_ids': [],
+    })
+    assert response.status_code == 201, response.get_json()
+    definition = response.get_json()['business_object']
+    moved = client.patch(f'/api/data-workspaces/{original_id}/sources/{source_id}/position', json={
+        'version': original['version'], 'position': {'x': 120, 'y': 90},
+    })
+    assert moved.status_code == 200, moved.get_json()
+
+    # Reproduce the replacement left behind by the old version-based reopen.
+    with closing(backend_db.get_db_connection()) as conn, conn:
+        record = saved_dataset_repository.get_saved_dataset(conn, saved['dataset_id'])
+        replaced_at = datetime.fromisoformat(record['updated_at'].replace('Z', '+00:00')) + timedelta(seconds=1)
+        replacement, _, _ = saved_dataset_repository.restore_workspace(
+            conn, record['name'], record['definition'], replaced_at.isoformat().replace('+00:00', 'Z'),
+        )
+        conn.execute('UPDATE saved_datasets SET workspace_id = ? WHERE dataset_id = ?', (
+            replacement['workspace_id'], saved['dataset_id'],
+        ))
+
+    restored = reopen_in_new_process(saved['dataset_id'], expected_revision=saved['revision'])
+    assert restored['dataset'] == saved
+    assert restored['workspace'] == moved.get_json()['workspace']
+    assert reopen(client, saved['dataset_id'])['workspace'] == restored['workspace']
+    assert client.get(f'/api/data-workspaces/{original_id}/business-objects').get_json() == {
+        'business_objects': [definition],
+    }
+    assert get_workspace(replacement['workspace_id']) == replacement
+    copy_id = reopen(client, copy['dataset_id'])['workspace']['workspace_id']
+    assert client.get(f'/api/data-workspaces/{copy_id}/business-objects').get_json() == {'business_objects': []}
+
+
+def test_named_dataset_still_restores_its_snapshot_after_membership_changes(app):
+    client = app.test_client()
+    uploaded = upload(client, b'order_id,total\n1,5\n')
+    other = upload(client, b'customer_id,name\n1,Ada\n', 'customers.csv')
+    saved = save(client, **save_request(uploaded['workspace'], 'save-orders'))
+    opened = reopen(client, saved['dataset_id'])['workspace']
+    workspace_id = opened['workspace_id']
+    definition = business_objects.create_business_object(workspace_id, {
+        'display_name': 'Order', 'source_id': opened['primary_source_id'],
+        'record_key_field': 'order_id', 'relationship_ids': [],
+    })
+    added = workspace_context.add_source_to_workspace(
+        workspace_id=workspace_id, source_id=other['source']['source_id'], version=opened['version'],
+    )
+    assert len(added['workspace']['sources']) == 2
+
+    restored = reopen(client, saved['dataset_id'])
+    assert restored['dataset'] == saved
+    assert restored['workspace']['workspace_id'] != workspace_id
+    assert [member['source_id'] for member in restored['workspace']['sources']] == [opened['primary_source_id']]
+    assert reopen(client, saved['dataset_id'])['workspace'] == restored['workspace']
+    assert get_workspace(workspace_id) == added['workspace']
+    assert business_objects.list_business_objects(workspace_id) == [definition]
 
 
 def test_retry_and_competing_updates_preserve_saved_revisions(app):
@@ -259,6 +335,16 @@ def test_related_model_restores_selected_scope_relationship_and_object(app):
     assert reopened['workspace'] == activated['workspace']
     assert reopened['dataset'] == saved
     assert reopened['identity_map'] == activated['identity_map']
+    assert business_objects.list_business_objects(context['workspace_id']) == [loaded[0], edited]
+    moved = client.patch(f"/api/data-workspaces/{context['workspace_id']}/sources/{right}/position", json={
+        'version': context['workspace_version'], 'position': {'x': 200, 'y': 100},
+    })
+    assert moved.status_code == 200, moved.get_json()
+    reopened = reopen(client, saved['dataset_id'])
+    assert reopened['workspace'] == moved.get_json()['workspace']
+    assert reopened['identity_map'] == activated['identity_map']
+    context = {**context, 'workspace_version': reopened['workspace']['version']}
+    assert reopened['analysis_context'] == context
     assert business_objects.list_business_objects(context['workspace_id']) == [loaded[0], edited]
     updated = save(client, **save_request(
         get_workspace(context['workspace_id']), 'update-model', kind='model', dataset_id=saved['dataset_id'],

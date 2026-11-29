@@ -1,27 +1,27 @@
-Goal: Reset the current Analytics session and open a fresh Analysis.
+Goal: Keep saved Business Object definitions available when users reopen their named dataset.
 
 ## User Outcome
 
-A user can clear current Analytics selections and start over in one action. Saved work remains accessible and the Library retains the edited draft for recovery.
+A user can save a definition, rearrange the Data Model canvas, and still see the same definition after reopening their named dataset in Data Hub.
 
 ## Scope
 
-Reset Analytics is available from Analysis and Dashboard. It opens a default Analysis, clears current selections, results, and panels, and cancels the active query. The Library can reopen the last edited draft.
+Keep the workspace and definition IDs across canvas position edits. Reuse the saved model configuration for Analytics, and recover a detached definition when the saved revision and model identify its original workspace.
 
 ## Contracts
 
-- [Analytics workflow roadmap](../analytics/README.md#improve-the-existing-analytics-workflow)
-- [Analytics workspace](../contracts/analytics_workspace.md)
+- [Business Objects roadmap](../business_objects/README.md#delivery-order)
+- [Saved dataset open contract](../saved_datasets/README.md#opening-and-inspecting)
 
 ## Acceptance
 
-Reset clears the active analysis and transient Analytics controls. A manually selected source resets to the default attached source, when available. Saved analyses, dashboards, and workbench layout remain accessible.
+Definitions and their workspace identities survive repeated reopens after layout edits. A genuinely changed model still reopens its saved configuration. Recovery uses evidence that identifies the exact saved revision and compatible workspace.
 
 ## Verification
 
-- `npm --prefix frontend/frontend test -- --watchAll=false --runInBand AnalyticsShell.test.jsx`
-- `npm --prefix frontend/frontend run build`
-- `python .codex/hooks/agent_harness_check.py`
+- `python -m pytest -q tests/test_saved_datasets.py tests/test_business_objects.py tests/test_source_workspace_context.py tests/test_source_relationships.py tests/test_analytics_query.py tests/test_relationship_execution.py`
+- `python -m py_compile backend/services/saved_datasets.py backend/repositories/saved_dataset_repository.py`
+- `python .codex/hooks/ci_harness_check.py`
 - `git diff --check`
 
 ## Owner And Control Return

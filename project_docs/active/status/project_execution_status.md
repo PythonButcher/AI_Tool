@@ -1,23 +1,25 @@
 # Project Execution Status
 
-## Current Gate: Reset the current Analytics session
+## Current Gate: Keep Business Object definitions available after reopening
 
-- **Current Gate**: Reset the current Analytics session
+- **Current Gate**: Keep Business Object definitions available after reopening
 - **Roadmap Phase**: 1
 - **Phase State**: `AWAITING USER ACCEPTANCE`
-- **What This State Means**: Reset Analytics passed engineering verification. The user owns the browser decision in chat.
-- **Current Milestone**: Reset Analytics engineering verification passed
+- **What This State Means**: The reopen repair passed engineering verification and recovered the detached definition. The user owns browser acceptance in chat.
+- **Current Milestone**: Business Object definitions survive a layout change and reopen
 - **Automatic Continuation**: `WAIT_FOR_USER`
 - **Current Owner**: User
 - **Backend Readiness**: `complete`
 - **Frontend Readiness**: `not_applicable`
 - **Next Action**: User browser decision in chat.
-- **Required Action**: Wait for the user's decision on Reset Analytics.
+- **Required Action**: Wait for the user's decision on the saved-definition reopen.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
-- **Roadmap**: `project_docs/active/analytics/README.md`, Improve the existing Analytics workflow
+- **Roadmap**: `project_docs/active/business_objects/README.md`
 - **Active Handoff**: None
-- **Latest Verification**: All 19 Analytics shell tests passed, including reset from Analysis and Dashboard, draft recovery after reload, and ignoring a late result. The production build passed with warnings in other areas. [Field-assignment redesign return](../../archive/analytics_field_assignment_redesign_return_2026_11_27.md)
+- **Latest Verification**: The reopen failure reproduced with the real layout and save routes. All 115 focused backend tests passed. The local Data Hub API recovered one original definition and returned the same workspace and revision twice while preserving the other named dataset.
+
+The user accepted [Reset Analytics](../../archive/analytics_reset_accepted_2026_11_28.md) and [Check keys](../../archive/data_model_key_checks_accepted_2026_11_28.md) on November 28, 2026.
 
 ## Paused Business Object Work
 
@@ -29,13 +31,13 @@ The Data Tools tab, Workspace landing, and initial Power Query preview remain aw
 
 The inline Data Tools workbench also awaits the user's browser decision. It passed 101 focused frontend tests, 48 backend regression tests, and the production build with existing warnings. Chrome fixtures at 1440 and 390 pixels verified inline API and SQL, upload, quality tools, preview filters, Refine, explicit save, and reopening after reload. See the [UI workflow inventory](../reviews/devstream_ui_workflow_inventory.md).
 
-Validate values and Summarize rows are available in Data Tools. Key checks are available before saving a relationship in Data Model or a definition in Business Objects. The relocation passed 45 backend tests, 32 frontend tests, and the production build with existing warnings. Chrome layout fixtures verified the collapsed Data Pane at 320, 390, and 1440 pixels. User browser acceptance remains pending.
-
 ## Pending Analytics Workbench Acceptance
 
 The customizable Analysis workbench remains **awaiting user acceptance** in chat. The user owns the browser decision. Engineering verification passed 34 focused Analytics and WindowContext tests, scoped ESLint, and the production build. Chrome with fixture data verified pointer and keyboard snapping, visible resize handles and placement preview, per-panel locks, chart and draft preservation, compact stacking, reload, reset, and print layout. See the [Analytics roadmap](../analytics/README.md) and the preserved authorization in [phase_authorization.json](phase_authorization.json).
 
 The user reported that the CSV analysis using Sum of sales worked in the browser. This verifies the reported raw-field aggregation path. Governed metric and Business Object validation remain separate.
+
+Gemini's [field-assignment redesign return](../../archive/analytics_field_assignment_redesign_return_2026_11_27.md) remains available for browser review.
 
 ## Pending PostgreSQL Workspace Acceptance
 
