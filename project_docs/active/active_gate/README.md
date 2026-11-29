@@ -1,28 +1,28 @@
-Goal: Keep saved Business Object definitions available when users reopen their named dataset.
+Goal: Open Analysis first and let people add saved or newly built visuals directly from Dashboard.
 
 ## User Outcome
 
-A user can save a definition, rearrange the Data Model canvas, and still see the same definition after reopening their named dataset in Data Hub.
+People start in Analysis on a fresh visit and can assemble a dashboard without switching views to add a visual.
 
 ## Scope
 
-Keep the workspace and definition IDs across canvas position edits. Reuse the saved model configuration for Analytics, and recover a detached definition when the saved revision and model identify its original workspace.
+Set the first-use view and keep saved or explicit navigation intact. Offer saved visual insertion and chart, table, and KPI authoring from Dashboard. Reuse the shared builder, Analytics query, and local collection in `frontend/frontend/src/features/analytics/`.
 
 ## Contracts
 
-- [Business Objects roadmap](../business_objects/README.md#delivery-order)
-- [Saved dataset open contract](../saved_datasets/README.md#opening-and-inspecting)
+- [Analytics roadmap](../analytics/README.md#improve-the-existing-analytics-workflow)
+- [Analytics query and collection](../contracts/analytics_workspace.md)
 
 ## Acceptance
 
-Definitions and their workspace identities survive repeated reopens after layout edits. A genuinely changed model still reopens its saved configuration. Recovery uses evidence that identifies the exact saved revision and compatible workspace.
+Analysis and Dashboard retain their saved views, drafts, tile layouts, filters, export actions, reset, and explicit tile investigation. A saved visual copies its definition to the active board. A new visual uses the shared builder, and only its current successful query can be added to the board that opened the editor. Cancel leaves the board and Analysis draft intact. Compact dashboards stack tiles and restore the saved grid when widened.
 
 ## Verification
 
-- `python -m pytest -q tests/test_saved_datasets.py tests/test_business_objects.py tests/test_source_workspace_context.py tests/test_source_relationships.py tests/test_analytics_query.py tests/test_relationship_execution.py`
-- `python -m py_compile backend/services/saved_datasets.py backend/repositories/saved_dataset_repository.py`
-- `python .codex/hooks/ci_harness_check.py`
-- `git diff --check`
+- From `frontend/frontend`, run `npm test -- --watchAll=false --runInBand --testTimeout=20000 src/features/analytics src/context/WindowContext.test.jsx src/App.test.jsx src/features/ai/AIShell.test.jsx` and `npm run build`.
+- Run `python -m pytest -q tests/test_analytics_query.py` with the repository Python path.
+- Exercise the mounted Analytics fixture journey at desktop and compact widths in both themes, including keyboard interaction and reload.
+- Run `python .codex/hooks/agent_harness_check.py`, `python C:/Users/18022/.codex/skills/active-gate-governance/scripts/check_active_gate.py project_docs/active/active_gate .`, and `git diff --check`.
 
 ## Owner And Control Return
 

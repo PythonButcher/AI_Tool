@@ -40,11 +40,17 @@ The sole collection owner is `useAnalyticsWorkspace`, exposed through WindowCont
 
 Migration reads `chartStudioDashboard:v1`, then `businessMonitoringDashboard`, preserving item IDs, layouts, filters, snapshots and unknown metadata. Legacy keys remain untouched. A damaged current value is never overwritten automatically. Recovery preserves original bytes under a timestamped recovery key before restoring the displayed backup. Unknown schema versions require recovery. Read/parse/quota errors are visible. Failed writes retain a pending candidate for retry/export; saved state is acknowledged only after storage succeeds. Stale writes compare original serialized storage bytes before committing; this detects observed conflicts but is not a cross-process atomic transaction.
 
+A new collection starts in Analysis. The app restores a stored `lastView` and selected objects, and legacy board migration opens the migrated Dashboard. Explicit launches select their requested view.
+
 Drafts autosave after 800 ms and are preserved synchronously before switching analyses. Saved objects and editing drafts are independent. Query undo retains 30 entries, dashboard undo 20 and saved revisions ten. Revisions restore through ordinary persistence and failure handling. Import validates the version and object identities, creates new IDs, retains current work, and marks imported sources for deliberate confirmation. Field remapping updates groups, measures, filters, dates and detail columns without changing metric or measure identities. Live execution stays blocked until source confirmation; backend validation then checks every field.
 
 Analysis panel placement is a browser preference shared across drafts, stored separately under `analytics:workbench-layout:v1`. The array records `i`, `x`, `y`, `w`, `h`, and `locked` for Fields, Visual Builder, and Results. Positions and sizes use a 24-column snap grid and cannot overlap. Layout editing supports drag grips, resize handles, and keyboard movement. Each panel can be locked in place, and Reset layout restores the initial arrangement and unlocks all three. Narrow workspaces stack the panels in reading order and preserve their saved desktop arrangement. Malformed preferences fall back to the default geometry.
 
 Dashboard state can carry an `analyticsSource` for overview creation and the filter editor. Each tile retains its own query source. Starter layouts use the selected dataset's measures, dates and categories where available, with a numeric distribution when appropriate. Live tiles without cached results query on open.
+
+Compact dashboards display tiles in their saved reading order in a single column. The desktop grid geometry stays in storage and is restored when the board widens.
+
+Dashboard can copy a saved analysis definition or add a chart, table, or KPI built in a board-scoped session. Saved visuals keep their source, query, presentation, and source-review flag. The tile receives a saved result only when its recorded `resultSignature` matches the query the tile will run. Older saved visuals without provenance start with live execution. Tables can show detail rows or grouped results. The editor previews with the originating board's effective filters and stores the visual definition separately from those filters. Add requires the current successful preview and commits to the originating board. Closing the editor cancels the preview and retains the independent Analysis draft.
 
 ## Integration and reporting
 

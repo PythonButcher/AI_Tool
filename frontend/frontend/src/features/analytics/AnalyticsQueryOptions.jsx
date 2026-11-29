@@ -25,18 +25,19 @@ export default function AnalyticsQueryOptions({ query, view, fields, onChange: c
   };
   const choices = <><option value="">Choose field</option>{fields.map(field => <option key={field.name}>{field.name}</option>)}</>;
   const supportsSort = !['scatter', 'histogram'].includes(view);
-  const sortFields = view === 'table' && query.mode === 'rows'
+  const detailRows = view === 'table' && query.mode === 'rows';
+  const sortFields = detailRows
     ? (query.columns?.length ? query.columns : fields.map(field => field.name))
     : [...query.group_by.map(group => group.field), ...query.measures.map(measure => measure.id)];
   const options = [
     ['conditions', 'Filters', TbFilter, rules.length ? String(rules.length) : ''],
-    ['time', 'Time & comparison', TbCalendar, query.period?.field || ''],
+    ['time', detailRows ? 'Date range' : 'Time & comparison', TbCalendar, query.period?.field || ''],
     ['sort', supportsSort ? 'Sort & limit' : 'Result limit', TbSortDescending, query.limit < 1000 ? String(query.limit) : ''],
     ['segment', 'Compare segments', TbUsers, query.comparison?.kind === 'segment' ? 'On' : ''],
   ];
   return <section className="analytics-author-options" aria-label="Query options">
     <h3>Query options</h3>
-    {options.map(([id, title, Icon, detail]) => <React.Fragment key={id}>
+    {options.filter(([id]) => !detailRows || id !== 'segment').map(([id, title, Icon, detail]) => <React.Fragment key={id}>
       <button type="button" className="analytics-author-option-toggle" aria-expanded={openTray === id || (id === 'conditions' && openTray === 'filters')} onClick={() => toggleTray(id)}>
         <Icon aria-hidden="true" /><span>{title}</span>{detail && <small>{detail}</small>}<TbChevronDown aria-hidden="true" />
       </button>
@@ -91,8 +92,8 @@ export default function AnalyticsQueryOptions({ query, view, fields, onChange: c
                   <label>Through<input type="date" value={query.period.end || ''} onChange={e => changeQuery({ period: { ...query.period, end: e.target.value } })} /></label>
                 </>
               )}
-              <label>Compare<select value={query.comparison?.kind || ''} onChange={e => changeQuery({ comparison: e.target.value ? { kind: e.target.value } : undefined })}><option value="">No comparison</option><option value="previous_period">Previous period</option><option value="previous_year">Previous year</option><option value="custom">Custom range</option></select></label>
-              {query.comparison?.kind === 'custom' && ['start', 'end'].map(key => <label key={key}>Comparison {key}<input type="date" value={query.comparison[key] || ''} onChange={e => changeQuery({ comparison: { ...query.comparison, [key]: e.target.value } })} /></label>)}
+              {!detailRows && <label>Compare<select value={query.comparison?.kind || ''} onChange={e => changeQuery({ comparison: e.target.value ? { kind: e.target.value } : undefined })}><option value="">No comparison</option><option value="previous_period">Previous period</option><option value="previous_year">Previous year</option><option value="custom">Custom range</option></select></label>}
+              {!detailRows && query.comparison?.kind === 'custom' && ['start', 'end'].map(key => <label key={key}>Comparison {key}<input type="date" value={query.comparison[key] || ''} onChange={e => changeQuery({ comparison: { ...query.comparison, [key]: e.target.value } })} /></label>)}
             </>}
           </div>
         </div>

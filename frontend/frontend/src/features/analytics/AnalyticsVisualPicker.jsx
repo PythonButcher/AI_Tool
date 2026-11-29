@@ -68,6 +68,7 @@ export default function AnalyticsVisualPicker({ view, open, onToggle, onSelect, 
 
   return <div ref={root} className="analytics-visual-picker" onKeyDown={event => {
     if (event.key === 'Escape' && open) {
+      event.preventDefault();
       event.stopPropagation();
       onToggle();
       toggle.current?.focus();

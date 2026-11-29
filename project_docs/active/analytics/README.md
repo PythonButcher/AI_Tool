@@ -28,11 +28,11 @@ Provide a compact shared header, searchable library/fields rail, large dashboard
 
 Retire Explore & Visualize and Business Monitoring as primary landing pages. Renaming them, placing them behind two tabs, or retaining floating windows as the main authoring experience fails this plan. Existing renderers may be reused behind the new application. Ordinary field analysis must work without semantic-model setup; governed metrics retain their authoritative definitions.
 
-## Existing authoring path
+## Authoring path
 
-- [AnalyticsShell.jsx](../../../frontend/frontend/src/features/analytics/AnalyticsShell.jsx) owns the working analysis draft, selected board, and current query result. The toolbar lists Dashboard first and [analyticsStorage.js](../../../frontend/frontend/src/features/analytics/analyticsStorage.js) defaults new collections to Dashboard.
-- [AnalyticsDashboard.jsx](../../../frontend/frontend/src/features/analytics/AnalyticsDashboard.jsx) sends new chart and KPI actions through the shell's `startAnalysis` callback. It opens Analysis, where the user can run the draft and then use `pin` to insert a copy into a dashboard. Notes and sections are added directly on the board.
-- [AnalyticsBuilder.jsx](../../../frontend/frontend/src/features/analytics/AnalyticsBuilder.jsx) and [AnalyticsVisualPicker.jsx](../../../frontend/frontend/src/features/analytics/AnalyticsVisualPicker.jsx) already implement field assignment and visual types. The [query and collection contract](../contracts/analytics_workspace.md) covers the backend request, local persistence, AI integration, and existing exports.
+- [AnalyticsShell.jsx](../../../frontend/frontend/src/features/analytics/AnalyticsShell.jsx) owns the Analysis draft and selected board. Analysis is the first option and the default for new collections. Saved selections and direct launches restore their view.
+- [AnalyticsDashboard.jsx](../../../frontend/frontend/src/features/analytics/AnalyticsDashboard.jsx) offers a single Add tile menu for saved visuals, charts, tables, KPIs, notes, and sections. The board-scoped editor previews and adds a live visual to that board. Investigate in Analysis opens a separate working draft with a return to the originating board.
+- [AnalyticsBuilder.jsx](../../../frontend/frontend/src/features/analytics/AnalyticsBuilder.jsx) and [AnalyticsVisualPicker.jsx](../../../frontend/frontend/src/features/analytics/AnalyticsVisualPicker.jsx) share field assignment and visual types across the two views. The [query and collection contract](../contracts/analytics_workspace.md) covers the backend request, local persistence, AI integration, and exports.
 
 ## Required feature catalogue
 

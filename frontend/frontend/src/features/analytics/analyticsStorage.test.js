@@ -1,6 +1,12 @@
 import { STORAGE_KEY, emptyWorkspace, loadAnalytics, commitWorkspace, importCollection } from './analyticsStorage';
 
 beforeEach(() => localStorage.clear());
+test('only a fresh collection defaults to Analysis and a saved Dashboard view restores', () => {
+  const fresh = loadAnalytics(localStorage).workspace;
+  expect(fresh.lastView).toBe('explore');
+  commitWorkspace(localStorage, null, { ...fresh, lastView: 'dashboards' });
+  expect(loadAnalytics(localStorage).workspace.lastView).toBe('dashboards');
+});
 test('migration preserves layouts snapshots metadata and untouched backups', () => {
   const legacy = JSON.stringify({ state: { id: 'mine', name: 'Sales', filters: { dimensionFilters: [{ dimensionId: 'region', values: ['East'] }] } },
     items: [{ id: 'saved', itemType: 'chart', layout: { x: 6, y: 4, w: 6, h: 8 }, custom: 'keep',
@@ -8,6 +14,7 @@ test('migration preserves layouts snapshots metadata and untouched backups', () 
   localStorage.setItem('chartStudioDashboard:v1', legacy);
   const loaded = loadAnalytics(localStorage);
   expect(loaded.status).toBe('migrate');
+  expect(loaded.workspace).toMatchObject({ activeDashboardId: 'mine', lastView: 'dashboards' });
   commitWorkspace(localStorage, null, loaded.workspace);
   expect(localStorage.getItem('chartStudioDashboard:v1')).toBe(legacy);
   expect(loadAnalytics(localStorage).workspace.dashboards[0].items[0]).toMatchObject({ id: 'saved', custom: 'keep', layout: { x: 6 }, sourceMetadata: { resultKey: 'stable' } });

@@ -1,25 +1,27 @@
 {
   "schema_version": 1,
   "authorized_work": {
-    "name": "Keep Business Object definitions available after reopening",
+    "name": "Open Analysis first and add visuals from Dashboard",
     "allowed_paths": [
       "project_docs/active/active_gate/README.md",
       "project_docs/active/status/project_execution_status.md",
       "project_docs/active/status/phase_authorization.json",
-      "project_docs/active/business_objects/README.md",
-      "project_docs/active/saved_datasets/README.md",
-      "project_docs/active/reviews/devstream_ui_workflow_inventory.md",
-      "project_docs/archive/README.md",
-      "project_docs/archive/analytics_reset_accepted_2026_11_28.md",
-      "project_docs/archive/data_model_key_checks_accepted_2026_11_28.md",
-      "backend/services/saved_datasets.py",
-      "backend/repositories/saved_dataset_repository.py",
-      "tests/test_saved_datasets.py"
+      "project_docs/active/analytics/README.md",
+      "project_docs/active/contracts/analytics_workspace.md",
+      "frontend/frontend/src/features/analytics/**",
+      "frontend/frontend/src/context/WindowContext*"
     ]
   },
   "authorization_state": "AUTHORIZED",
   "lifecycle_state": "AWAITING USER ACCEPTANCE",
   "user_implementation_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-11-28",
+    "evidence": "The Analytics closeout selection explicitly authorizes this Codex chat to own frontend design and end-to-end implementation, without an agent handoff.",
+    "instruction": "Start in Analysis for new users, restore saved views and explicit launches, and support adding saved visuals and building new visuals in Dashboard. Verify in a fixture browser and return the final browser decision to the user.",
+    "codex_frontend_implementation_authorized": true
+  },
+  "business_object_definition_reopen_authorization": {
     "approved_by": "User",
     "approved_at": "2026-11-28",
     "evidence": "The user paused closeout and reported that saved Business Object definitions disappeared after refreshing again.",
@@ -676,5 +678,5 @@
     "project_docs/archive/datastream_hub_platform_entry_accepted_2026_11_25.md"
   ],
   "accepted_change_snapshot": "project_docs/active/status/accepted_change_snapshot.json",
-  "codex_frontend_edits_allowed": false
+  "codex_frontend_edits_allowed": true
 }

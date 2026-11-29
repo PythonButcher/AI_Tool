@@ -63,6 +63,7 @@ function FieldWell({ target, active, over, choosing, onChoose, onCloseMenu, onAs
     onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}
     onKeyDown={event => {
       if (event.key === 'Escape' && choosing) {
+        event.preventDefault();
         event.stopPropagation();
         onCloseMenu();
         addRef.current?.focus();
@@ -149,7 +150,7 @@ function MeasureRow({ measure, index, editing, fallback, fields, metrics, onTogg
   </div>;
 }
 
-export default function AnalyticsBuilder({ config, fields, metrics = [], sourceLoading, replaceDefaultValue = false, onChange, results }) {
+export default function AnalyticsBuilder({ config, fields, metrics = [], sourceLoading, replaceDefaultValue = false, onChange, results, embedded }) {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [selectedName, setSelectedName] = useState(null);
@@ -515,7 +516,7 @@ export default function AnalyticsBuilder({ config, fields, metrics = [], sourceL
       <AnalyticsQueryOptions query={query} view={view} fields={fields} onChange={changeQuery} />
   </div>;
 
-  return <AnalyticsWorkbench fields={fieldContents} builder={builderContents} results={results}
+  return <AnalyticsWorkbench embedded={embedded} fields={fieldContents} builder={builderContents} results={results}
     fieldDetails={sourceLoading ? 'Loading schema' : `${fields.length} available`}
     fieldActions={<button type="button" className="analytics-author-icon" aria-label="Remap fields" title="Remap fields"
       aria-expanded={showRemap} onClick={() => setShowRemap(value => !value)}><TbSwitchHorizontal aria-hidden="true" /></button>} />;

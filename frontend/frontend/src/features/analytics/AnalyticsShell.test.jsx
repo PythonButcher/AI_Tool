@@ -3,8 +3,8 @@ import { render, screen, fireEvent, waitFor, act, within } from '@testing-librar
 import '@testing-library/jest-dom';
 import { WindowProvider, useWindowContext } from '../../context/WindowContext';
 import AnalyticsShell from './AnalyticsShell';
-import { STORAGE_KEY, emptyWorkspace } from './analyticsStorage';
-import { defaultAnalysis, inlineIdentity } from './analyticsModel';
+import { STORAGE_KEY, emptyDashboard, emptyWorkspace } from './analyticsStorage';
+import { defaultAnalysis, inlineIdentity, querySignature } from './analyticsModel';
 import { WORKBENCH_LAYOUT_KEY, defaultWorkbenchLayout } from './analyticsWorkbenchLayout';
 
 const mockRows = [{ sales: 12, region: 'East' }];
@@ -34,6 +34,60 @@ beforeEach(() => {
     ? { fields: [{ name: 'sales', type: 'number' }, { name: 'region', type: 'string' }], metrics: [] } : result }));
 });
 afterEach(() => jest.restoreAllMocks());
+
+test('a fresh Analytics mount lists Analysis first and restores the chosen view on remount', async () => {
+  localStorage.removeItem(STORAGE_KEY);
+  const first = mount();
+  const views = within(screen.getByRole('group', { name: 'Analytics view mode' })).getAllByRole('button');
+  expect(views.map(view => view.getAttribute('aria-label'))).toEqual(['Analysis', 'Dashboard']);
+  expect(views[0]).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(views[1]);
+  first.unmount();
+  mount();
+  expect(screen.getByRole('button', { name: 'Dashboard', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await screen.findByRole('button', { name: /Generate overview/ });
+});
+
+test('adding an existing visual copies the saved definition to the selected board and preserves the working draft', async () => {
+  const workspace = stored();
+  workspace.lastView = 'dashboards';
+  workspace.activeDashboardId = 'other';
+  const board = emptyDashboard('Operations dashboard', 'other');
+  const note = { id: 'note', title: 'Notes', itemType: 'text', layout: { x: 6, y: 2, w: 4, h: 4 } };
+  board.items.push(note);
+  workspace.dashboards.push(board);
+  const config = { ...defaultAnalysis(source), view: 'kpi', title: 'Sales', appearance: { decimals: 0 },
+    query: { ...defaultAnalysis(source).query, filters: [{ field: 'region', operator: 'eq', value: 'East' }] } };
+  workspace.explorations = [
+    { id: 'older', name: 'Older visual', config, result },
+    { id: 'sales', name: 'Sales', config, result, resultSignature: querySignature(config) },
+  ];
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
+  const view = mount();
+  const add = name => {
+    fireEvent.click(screen.getByText('Add tile'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add existing visual' }));
+    const picker = within(screen.getByRole('dialog', { name: 'Add existing visual' }));
+    fireEvent.change(picker.getByLabelText('Search saved visuals'), { target: { value: name } });
+    fireEvent.click(picker.getByRole('radio', { name: new RegExp(name) }));
+    fireEvent.click(picker.getByRole('button', { name: 'Add to dashboard' }));
+  };
+  add('Sales');
+  expect(screen.getByRole('button', { name: 'Dashboard', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const selected = screen.getByRole('button', { name: 'Inspect Sales' }).closest('article');
+  expect(selected).toHaveClass('is-selected');
+  expect(selected).toHaveFocus();
+  expect(stored().dashboards[1].items).toEqual([note, expect.objectContaining({ analysis: config, itemType: 'kpi', result,
+    layout: { x: 0, y: 6, w: 4, h: 4 } })]);
+  expect(stored()).toMatchObject({ explorations: workspace.explorations, drafts: workspace.drafts });
+  expect(stored().dashboards[0].items).toHaveLength(0);
+  add('Older visual');
+  expect(stored().dashboards[1].items[2].result).toBeUndefined();
+  view.unmount();
+  mount();
+  expect(screen.getByRole('button', { name: 'Inspect Sales' })).toBeVisible();
+  await waitFor(() => expect(screen.getAllByText('kpi:12')).toHaveLength(2));
+});
 
 test('Reset Analytics clears the current session and retains the draft and saved work', async () => {
   const workspace = stored();
@@ -180,7 +234,8 @@ test('adding a dashboard chart guides drag and click assignment and keeps measur
   mount();
   const canvas = within(screen.getByLabelText('Dashboard canvas actions'));
   fireEvent.click(canvas.getByText('Add tile'));
-  fireEvent.click(canvas.getByRole('button', { name: 'Chart' }));
+  fireEvent.click(canvas.getByRole('button', { name: 'Build a chart' }));
+  const editor = within(screen.getByRole('dialog', { name: 'Build a visual' }));
   const region = await screen.findByRole('button', { name: 'Select field region' });
   const category = screen.getByRole('region', { name: 'Category axis' });
   const values = within(screen.getByRole('region', { name: 'Values' }));
@@ -201,13 +256,104 @@ test('adding a dashboard chart guides drag and click assignment and keeps measur
   expect(values.queryByLabelText('Measure 1 aggregation')).not.toBeInTheDocument();
   fireEvent.click(values.getByRole('button', { name: 'Configure measure sales' }));
   fireEvent.change(values.getByLabelText('Measure 1 aggregation'), { target: { value: 'avg' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Run analysis' }));
+  fireEvent.click(editor.getByRole('button', { name: 'Run preview' }));
   await screen.findByText('bar:12');
   const calls = fetch.mock.calls.filter(([, options]) => options?.body && !JSON.parse(options.body).metadata_only);
   expect(JSON.parse(calls.pop()[1].body).query).toMatchObject({
     group_by: [{ field: 'region' }],
     measures: [{ id: 'value', label: 'sales', field: 'sales', aggregation: 'avg' }],
   });
+  fireEvent.click(editor.getByRole('button', { name: 'Add to dashboard' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Dashboard', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(stored().dashboards[0].items[1].analysis.query.measures[0]).toMatchObject({ field: 'sales', aggregation: 'avg' });
+  expect(stored().drafts.current.config).toEqual(workspace.drafts.current.config);
+  await waitFor(() => expect(screen.getByText('bar:12')).toBeVisible());
+});
+
+test('a failed board preview cannot be saved, a changed preview must run again, and cancellation aborts an in-flight query', async () => {
+  const workspace = stored();
+  workspace.lastView = 'dashboards';
+  const board = workspace.dashboards[0];
+  board.state.analyticsFilters = [{ sourceId: source.id, sourceKind: source.kind, rule: { field: 'region', operator: 'eq', value: 'East' } }];
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
+  const view = mount();
+  const openEditor = name => {
+    fireEvent.click(screen.getByText('Add tile'));
+    fireEvent.click(screen.getByRole('button', { name }));
+    return within(screen.getByRole('dialog', { name: 'Build a visual' }));
+  };
+  let editor = openEditor('Build a table');
+  const add = () => editor.getByRole('button', { name: 'Add to dashboard' });
+  const run = () => fireEvent.click(editor.getByRole('button', { name: 'Run preview' }));
+  expect(add()).toBeDisabled();
+  await editor.findByRole('button', { name: 'Select field region' });
+  expect(editor.getByLabelText('Table data')).toHaveValue('rows');
+  run();
+  await editor.findByText('table:12');
+  expect(JSON.parse(fetch.mock.calls.at(-1)[1].body).query).toMatchObject({
+    mode: 'rows', filters: { op: 'and', rules: [[], board.state.analyticsFilters[0].rule] },
+  });
+  expect(add()).toBeEnabled();
+  fireEvent.change(editor.getByLabelText('Table data'), { target: { value: 'aggregate' } });
+  expect(add()).toBeDisabled();
+  fetch.mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'Query unavailable' }) });
+  run();
+  expect(await editor.findByRole('alert')).toHaveTextContent('Query unavailable');
+  expect(add()).toBeDisabled();
+  let resolvePreview;
+  fetch.mockImplementationOnce(() => new Promise(resolve => { resolvePreview = resolve; }));
+  run();
+  const signal = fetch.mock.calls.at(-1)[1].signal;
+  fireEvent.click(editor.getByRole('button', { name: 'Cancel', exact: true }));
+  expect(signal.aborted).toBe(true);
+  await act(async () => resolvePreview({ ok: true, json: async () => result }));
+  expect(stored().dashboards[0]).toEqual(board);
+
+  editor = openEditor('Build a KPI');
+  await editor.findByRole('button', { name: 'Select field sales' });
+  fireEvent.change(editor.getByLabelText('Visual name'), { target: { value: 'Regional KPI' } });
+  run();
+  await editor.findByText('kpi:12');
+  fireEvent.click(add());
+  expect(stored().dashboards[0].items[0]).toMatchObject({ title: 'Regional KPI', itemType: 'kpi', result, analysis: { query: { filters: [] } } });
+  expect(stored().dashboards[0].state.analyticsFilters).toEqual(board.state.analyticsFilters);
+  expect(stored().drafts.current.config).toEqual(workspace.drafts.current.config);
+  view.unmount();
+  mount();
+  expect(screen.getByRole('button', { name: 'Inspect Regional KPI' })).toBeVisible();
+  await screen.findByText('kpi:12');
+});
+
+test('a failed dashboard insert retries the same tile and cancellation discards an unsaved insertion', async () => {
+  const workspace = stored();
+  workspace.lastView = 'dashboards';
+  workspace.explorations = [{ id: 'visual', name: 'Revenue', config: defaultAnalysis(source) }];
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
+  mount();
+  await waitFor(() => expect(screen.getByRole('button', { name: /Generate overview/ })).toBeEnabled());
+  const setItem = jest.spyOn(Storage.prototype, 'setItem');
+  const failedAdd = () => {
+    fireEvent.click(screen.getByText('Add tile'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add existing visual' }));
+    const picker = within(screen.getByRole('dialog', { name: 'Add existing visual' }));
+    fireEvent.click(picker.getByRole('radio', { name: /Revenue/ }));
+    setItem.mockImplementationOnce(() => { throw new Error('Storage quota'); });
+    fireEvent.click(picker.getByRole('button', { name: 'Add to dashboard' }));
+    expect(picker.getByRole('alert')).toHaveTextContent('Storage quota');
+    expect(picker.getByRole('button', { name: 'Add to dashboard' })).toBeDisabled();
+    return picker;
+  };
+  let picker = failedAdd();
+  expect(stored().dashboards[0].items).toHaveLength(0);
+  fireEvent.click(picker.getByRole('button', { name: 'Close visual picker' }));
+  expect(stored().dashboards[0].items).toHaveLength(0);
+  expect(windowContext.analyticsStorage.pending).toBeNull();
+  picker = failedAdd();
+  fireEvent.click(picker.getByRole('button', { name: 'Retry save' }));
+  expect(stored().dashboards[0].items).toHaveLength(1);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  await screen.findByText('bar:12');
 });
 
 test('Scatter exposes two numeric targets and rejects duplicate and categorical assignments', async () => {
@@ -271,7 +417,7 @@ test('investigation does not mutate its origin until explicit update and conflic
   const workspace = stored(); workspace.lastView = 'dashboards'; workspace.drafts = {};
   workspace.dashboards[0].items = [{ id: 'tile', title: 'Original', itemType: 'chart', analysis: { ...defaultAnalysis(source), title: 'Original' }, result, layout: { x: 6, y: 3, w: 6, h: 7 } }];
   localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
-  mount(); fireEvent.click(screen.getByRole('button', { name: 'Investigate' }));
+  mount(); fireEvent.click(screen.getByRole('button', { name: 'Investigate in Analysis' }));
   fireEvent.change(screen.getByLabelText('Analysis name'), { target: { value: 'Investigation' } });
   expect(stored().dashboards[0].items[0].title).toBe('Original');
   fireEvent.click(screen.getByText('Run analysis')); await screen.findByText('bar:12');
@@ -389,10 +535,13 @@ test('named tool panels expose exports, chart tools, and history from the dashbo
   const directory = screen.getByRole('complementary', { name: 'Analytics tool drawer' });
   fireEvent.click(within(directory).getByRole('button', { name: /^Actions/ }));
   const actions = screen.getByRole('complementary', { name: 'Analytics Actions' });
-  expect(within(actions).getByRole('button', { name: 'Add notes' })).toBeVisible();
+  expect(within(actions).getByRole('button', { name: 'Edit layout' })).toBeVisible();
   fireEvent.keyDown(within(actions).getByRole('button', { name: 'Close tools' }), { key: 'Escape' });
   expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
   expect(toolRail.getByRole('button', { name: 'Actions' })).toHaveFocus();
+  fireEvent.click(screen.getByText('Add tile'));
+  expect(screen.getByRole('button', { name: 'Add note' })).toBeVisible();
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Add note' }), { key: 'Escape' });
 });
 
 test('Change Explorer keeps its result across drawer sections and opens an exact segment comparison', async () => {

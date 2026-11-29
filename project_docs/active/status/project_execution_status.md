@@ -1,27 +1,29 @@
 # Project Execution Status
 
-## Current Gate: Keep Business Object definitions available after reopening
+## Current Gate: Open Analysis first and add visuals from Dashboard
 
-- **Current Gate**: Keep Business Object definitions available after reopening
-- **Roadmap Phase**: 1
+- **Current Gate**: Open Analysis first and add visuals from Dashboard
+- **Roadmap Phase**: 4
 - **Phase State**: `AWAITING USER ACCEPTANCE`
-- **What This State Means**: The reopen repair passed engineering verification and recovered the detached definition. The user owns browser acceptance in chat.
-- **Current Milestone**: Business Object definitions survive a layout change and reopen
+- **What This State Means**: Engineering verification passed for Analysis-first navigation and Dashboard visual creation. The user owns the browser decision in chat.
+- **Current Milestone**: Open Analysis first and compose visuals on Dashboard
 - **Automatic Continuation**: `WAIT_FOR_USER`
 - **Current Owner**: User
 - **Backend Readiness**: `complete`
-- **Frontend Readiness**: `not_applicable`
+- **Frontend Readiness**: `backend_contract_ready`
 - **Next Action**: User browser decision in chat.
-- **Required Action**: Wait for the user's decision on the saved-definition reopen.
+- **Required Action**: Wait for the user's decision on the Analytics workflow.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
-- **Roadmap**: `project_docs/active/business_objects/README.md`
+- **Roadmap**: `project_docs/active/analytics/README.md`
 - **Active Handoff**: None
-- **Latest Verification**: The reopen failure reproduced with the real layout and save routes. All 115 focused backend tests passed. The local Data Hub API recovered one original definition and returned the same workspace and revision twice while preserving the other named dataset.
+- **Latest Verification**: 81 focused frontend tests, 40 Analytics backend query tests, scoped ESLint, and the production build passed. Chrome with fixture data verified the workflow at 1440 and 390 pixels in light and dark themes, including restoration of the stored desktop layout after resizing.
 
 The user accepted [Reset Analytics](../../archive/analytics_reset_accepted_2026_11_28.md) and [Check keys](../../archive/data_model_key_checks_accepted_2026_11_28.md) on November 28, 2026.
 
 ## Paused Business Object Work
+
+The saved-definition reopen repair passed 115 focused backend tests. The local Data Hub API recovered the original definition and returned the same workspace and revision twice while preserving the other named dataset. The user still owns the browser decision for that repair.
 
 The [record-to-Analytics checkpoint](../../archive/business_object_record_analytics_checkpoint_2026_11_27.md) preserves the exact server scope step. The [record browser engineering review](../../archive/business_object_record_browser_reviewed_2026_11_26.md) records passing tests and layout evidence. Final Business Objects browser acceptance remains pending.
 

@@ -222,7 +222,7 @@ export default function AnalyticsResult({ result, config, onSelect, compact = fa
 
   return <div className="analytics-result">
     {/* Executive Summary Ribbon above non-KPI charts */}
-    {!compact && config.view !== 'kpi' && result.summary && measures.length > 0 && (
+    {!compact && config.view !== 'kpi' && Object.keys(result.summary || {}).length > 0 && measures.length > 0 && (
       <div className="analytics-summary-ribbon">
         {measures.map(measure => {
           const delta = result.comparison?.deltas?.[measure.id];
