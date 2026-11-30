@@ -1,23 +1,27 @@
 # Project Execution Status
 
-## Current Gate: Open Analysis first and add visuals from Dashboard
+## Current Gate: Author named semantic model revisions in Data Model
 
-- **Current Gate**: Open Analysis first and add visuals from Dashboard
-- **Roadmap Phase**: 4
-- **Phase State**: `AWAITING USER ACCEPTANCE`
-- **What This State Means**: Engineering verification passed for Analysis-first navigation and Dashboard visual creation. The user owns the browser decision in chat.
-- **Current Milestone**: Open Analysis first and compose visuals on Dashboard
-- **Automatic Continuation**: `WAIT_FOR_USER`
-- **Current Owner**: User
-- **Backend Readiness**: `complete`
+- **Current Gate**: Author named semantic model revisions in Data Model
+- **Roadmap Phase**: 2
+- **Phase State**: `IN PROGRESS`
+- **What This State Means**: The frontend handoff returned and requires Codex source and build review.
+- **Current Milestone**: Step 1: Implement the dataset-scoped model editor and Data Hub entry
+- **Automatic Continuation**: `CONTINUE`
+- **Current Owner**: Codex
+- **Backend Readiness**: `backend_contract_ready`
 - **Frontend Readiness**: `backend_contract_ready`
-- **Next Action**: User browser decision in chat.
-- **Required Action**: Wait for the user's decision on the Analytics workflow.
+- **Next Action**: Follow [the sole active gate](../active_gate/README.md) and the current Required Action.
+- **Required Action**: Review `project_docs/active/ai_hand_off/semantic_model_builder.md` and its returned evidence.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
-- **Roadmap**: `project_docs/active/analytics/README.md`
-- **Active Handoff**: None
-- **Latest Verification**: 81 focused frontend tests, 40 Analytics backend query tests, scoped ESLint, and the production build passed. Chrome with fixture data verified the workflow at 1440 and 390 pixels in light and dark themes, including restoration of the stored desktop layout after resizing.
+- **Roadmap**: `project_docs/active/semantic_models/README.md`
+- **Active Handoff**: `project_docs/active/ai_hand_off/semantic_model_builder.md` — returned for Codex review: Implemented Data Hub launch and Semantic Model Builder with validation, revision save/reopen, drift/conflict/retry handling, theme-aligned enterprise UI, 40/40 focused tests passing, and clean production build.
+- **Latest Verification**: 96 builder, saved dataset, Analytics query, relationship, and Business Object tests passed. Four NLP chart regressions passed. Changed Python compilation and the CI harness passed. The normal Flask app mounted all four routes.
+
+## Pending Analysis and Dashboard Acceptance
+
+The user owns the browser decision for first-use Analysis navigation and adding saved or newly built visuals directly from Dashboard. Engineering verification passed 81 focused frontend tests, 40 Analytics query tests, scoped ESLint, and the production build. Chrome with fixture data verified both themes at 1440 and 390 pixels, including restoration of the stored desktop layout after resizing. See the [Analytics roadmap](../analytics/README.md).
 
 The user accepted [Reset Analytics](../../archive/analytics_reset_accepted_2026_11_28.md) and [Check keys](../../archive/data_model_key_checks_accepted_2026_11_28.md) on November 28, 2026.
 

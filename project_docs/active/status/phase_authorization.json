@@ -1,20 +1,42 @@
 {
   "schema_version": 1,
   "authorized_work": {
-    "name": "Open Analysis first and add visuals from Dashboard",
+    "name": "Author named semantic model revisions in Data Model",
     "allowed_paths": [
       "project_docs/active/active_gate/README.md",
       "project_docs/active/status/project_execution_status.md",
       "project_docs/active/status/phase_authorization.json",
-      "project_docs/active/analytics/README.md",
-      "project_docs/active/contracts/analytics_workspace.md",
-      "frontend/frontend/src/features/analytics/**",
-      "frontend/frontend/src/context/WindowContext*"
+      "project_docs/INDEX.md",
+      "project_docs/active/README.md",
+      "project_docs/active/semantic_models/README.md",
+      "project_docs/active/contracts/semantic_model_builder.md",
+      "project_docs/active/ai_hand_off/README.md",
+      "project_docs/active/ai_hand_off/semantic_model_builder.md",
+      "frontend/frontend/src/components/layout/CanvasContainer.jsx",
+      "frontend/frontend/src/features/database/DataHubWindow.jsx",
+      "frontend/frontend/src/features/data-model/SemanticModelBuilder.jsx",
+      "frontend/frontend/src/features/data-model/SemanticModelBuilder.css",
+      "frontend/frontend/src/features/data-model/SemanticModelBuilder.test.jsx"
     ]
   },
   "authorization_state": "AUTHORIZED",
-  "lifecycle_state": "AWAITING USER ACCEPTANCE",
+  "lifecycle_state": "IN PROGRESS",
   "user_implementation_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-11-29",
+    "evidence": "The November 29 semantic model builder delegation explicitly authorizes this chat to start Phase 1 in the shared checkout.",
+    "instruction": "Implement and verify dataset-scoped validation and named revision saving, then activate one bounded Gemini frontend handoff.",
+    "codex_frontend_implementation_authorized": false
+  },
+  "semantic_model_builder_frontend_delegate": {
+    "approved_by": "User",
+    "approved_at": "2026-11-29",
+    "owner": "Gemini",
+    "runner": "Antigravity",
+    "handoff": "project_docs/active/ai_hand_off/semantic_model_builder.md",
+    "requirement": "Use the exact verified dataset-scoped contract. Return frontend evidence to Codex for integration review."
+  },
+  "analytics_dashboard_closeout_authorization": {
     "approved_by": "User",
     "approved_at": "2026-11-28",
     "evidence": "The Analytics closeout selection explicitly authorizes this Codex chat to own frontend design and end-to-end implementation, without an agent handoff.",
@@ -26,6 +48,13 @@
     "approved_at": "2026-11-28",
     "evidence": "The user paused closeout and reported that saved Business Object definitions disappeared after refreshing again.",
     "instruction": "Fix the Business Object definition save and reopen workflow, verify the refresh regression, and identify the change that caused it.",
+    "codex_frontend_implementation_authorized": false
+  },
+  "semantic_model_builder_planning_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-11-29",
+    "evidence": "The user directed Codex to research and write the future Markdown plan, record account and group visibility for login, and immediately start a separate Codex implementation chat.",
+    "instruction": "The new chat may activate and implement the first Semantic Model Builder backend phase. Codex owns backend and contracts. Gemini owns the frontend from a bounded handoff after the API is verified. The user owns browser acceptance.",
     "codex_frontend_implementation_authorized": false
   },
   "analytics_reset_implementation_authorization": {
@@ -494,6 +523,12 @@
     "acceptance": "Accepted by the user in chat on 2026-11-22."
   },
   "allowed_paths": [
+    "project_docs/active/semantic_models/README.md",
+    "project_docs/active/contracts/semantic_model_builder.md",
+    "project_docs/active/ai_hand_off/semantic_model_builder.md",
+    "backend/repositories/semantic_model_repository.py",
+    "backend/services/semantic_model_builder.py",
+    "tests/test_semantic_model_builder.py",
     "backend/routes/source_relationships.py",
     "backend/services/source_relationships.py",
     "tests/test_source_relationships.py",
@@ -520,6 +555,9 @@
     "project_docs/archive/data_hub_navigation_rebuild_accepted_2026_11_22.md",
     "project_docs/active/ai_chat/claude_plain_language_bi_handoff.md",
     "project_docs/active/future/codex/context_engineering_and_login_memory_plan.md",
+    "project_docs/active/future/codex/semantic_model_builder_plan.md",
+    "project_docs/active/future/codex/semantic_model_builder_kickoff.md",
+    "project_docs/active/future/codex/semantic_model_builder_gemini_brief.md",
     "project_docs/active/reviews/**",
     "backend/routes/analysis.py",
     "backend/repositories/saved_dataset_repository.py",
@@ -678,5 +716,5 @@
     "project_docs/archive/datastream_hub_platform_entry_accepted_2026_11_25.md"
   ],
   "accepted_change_snapshot": "project_docs/active/status/accepted_change_snapshot.json",
-  "codex_frontend_edits_allowed": true
+  "codex_frontend_edits_allowed": false
 }

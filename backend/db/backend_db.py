@@ -242,6 +242,39 @@ def _ensure_schema(conn):
             workspace_id TEXT NOT NULL REFERENCES data_workspaces(workspace_id) ON DELETE CASCADE
         )
     ''')
+    conn.execute('''
+        CREATE TABLE IF NOT EXISTS semantic_model_revisions (
+            dataset_id TEXT NOT NULL,
+            model_id TEXT NOT NULL,
+            model_revision INTEGER NOT NULL CHECK (model_revision > 0),
+            saved_dataset_id TEXT REFERENCES saved_datasets(dataset_id) ON DELETE CASCADE,
+            legacy_source_id TEXT REFERENCES datahub_datasets(id) ON DELETE CASCADE,
+            body_json TEXT NOT NULL,
+            PRIMARY KEY (dataset_id, model_id, model_revision),
+            CHECK (
+                (saved_dataset_id IS NOT NULL AND saved_dataset_id = dataset_id AND legacy_source_id IS NULL)
+                OR (legacy_source_id IS NOT NULL AND legacy_source_id = dataset_id AND saved_dataset_id IS NULL)
+            )
+        )
+    ''')
+    conn.execute('CREATE INDEX IF NOT EXISTS idx_semantic_models_saved_dataset ON semantic_model_revisions(saved_dataset_id)')
+    conn.execute('CREATE INDEX IF NOT EXISTS idx_semantic_models_legacy_source ON semantic_model_revisions(legacy_source_id)')
+    conn.execute('''
+        CREATE TABLE IF NOT EXISTS semantic_model_operations (
+            dataset_id TEXT NOT NULL,
+            request_id TEXT NOT NULL,
+            request_hash TEXT NOT NULL,
+            model_id TEXT NOT NULL,
+            model_revision INTEGER NOT NULL,
+            PRIMARY KEY (dataset_id, request_id),
+            FOREIGN KEY (dataset_id, model_id, model_revision)
+                REFERENCES semantic_model_revisions(dataset_id, model_id, model_revision) ON DELETE CASCADE
+        )
+    ''')
+    conn.execute('''
+        CREATE INDEX IF NOT EXISTS idx_semantic_model_operation_revision
+        ON semantic_model_operations(dataset_id, model_id, model_revision)
+    ''')
     conn.commit()
 
 

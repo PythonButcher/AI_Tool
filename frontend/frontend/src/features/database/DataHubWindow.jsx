@@ -32,7 +32,7 @@ function errorMessage(error, fallback) {
   return typeof responseError === 'string' ? responseError : responseError?.message || fallback;
 }
 
-function DatasetDetails({ source }) {
+function DatasetDetails({ source, onModelDataset }) {
   const sourceHeading = useRef(null);
   const sourceId = source?.dataset_id;
   useEffect(() => {
@@ -63,13 +63,20 @@ function DatasetDetails({ source }) {
               )}
             </div>
           )}
+          {onModelDataset && (
+            <div className="datahub-readiness">
+              <button type="button" className="datahub-open" onClick={() => onModelDataset(source)}>
+                Open in Semantic Model Builder <FaArrowRight aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </>
       ) : <p>Select a dataset to see its metadata and readiness.</p>}
     </aside>
   );
 }
 
-export default function DataHubWindow({ onUpload, onOpenDataset }) {
+export default function DataHubWindow({ onUpload, onOpenDataset, onModelDataset }) {
   const { refreshDatasets, removeDataset } = useContext(WarehouseContext);
   const [sources, setSources] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -324,6 +331,20 @@ export default function DataHubWindow({ onUpload, onOpenDataset }) {
                       <button type="button" className="datahub-open" onClick={() => openDataset(source)} disabled={!!mutation}>
                         Open dataset <FaArrowRight aria-hidden="true" />
                       </button>
+                      {onModelDataset && (
+                        <button
+                          type="button"
+                          className="datahub-model"
+                          aria-label={`Semantic model for ${source.name} (${source.dataset_id})`}
+                          onClick={() => {
+                            setSelectedId(source.dataset_id);
+                            onModelDataset(source);
+                          }}
+                          disabled={!!mutation}
+                        >
+                          Semantic model
+                        </button>
+                      )}
                       <button type="button" className="datahub-remove" onClick={() => chooseRemoval(source)} disabled={loading || !!mutation}>
                         Remove
                       </button>
@@ -347,7 +368,7 @@ export default function DataHubWindow({ onUpload, onOpenDataset }) {
             </details>
           </section>
 
-          <DatasetDetails source={selectedSource} />
+          <DatasetDetails source={selectedSource} onModelDataset={onModelDataset} />
         </div>
       </div>
 

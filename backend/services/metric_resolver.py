@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import math
 import operator
 import re
 from typing import Any, Dict, List, Optional, Sequence
@@ -48,6 +49,26 @@ class MetricResolutionError(ValueError):
 
 
 class MetricResolver:
+    @staticmethod
+    def normalize_aggregation(aggregation: str) -> str | None:
+        return _AGGREGATION_ALIASES.get(aggregation.lower())
+
+    @staticmethod
+    def validate_formula(formula: str) -> None:
+        """Check the arithmetic grammar without evaluating any operands."""
+        node, aliases = MetricResolver._compile_formula(formula, for_validation=True)
+        for element in ast.walk(node):
+            if isinstance(element, ast.Constant):
+                value = element.value
+                if type(value) is int or (type(value) is float and math.isfinite(value)):
+                    continue
+            elif isinstance(element, ast.Name) and element.id in aliases.values():
+                continue
+            elif (isinstance(element, (ast.BinOp, ast.UnaryOp, ast.Load))
+                  or type(element) in _ALLOWED_BINARY_OPERATORS or type(element) in _ALLOWED_UNARY_OPERATORS):
+                continue
+            raise MetricResolutionError("Only field references, finite numbers and arithmetic operators are supported.")
+
     @staticmethod
     def resolve(
         metric: Optional[Dict[str, Any]] = None,
@@ -424,7 +445,7 @@ class MetricResolver:
         expression = metric.get("expression") or {}
         expression_type = expression.get("type") or "column_aggregation"
         aggregation = expression.get("aggregation") or metric.get("default_aggregation") or "sum"
-        resolved_aggregation = _AGGREGATION_ALIASES.get(str(aggregation).lower())
+        resolved_aggregation = MetricResolver.normalize_aggregation(str(aggregation))
         if expression_type != "count_rows" and resolved_aggregation is None:
             raise MetricResolutionError(f"Unsupported aggregation '{aggregation}'.")
 
@@ -641,30 +662,38 @@ class MetricResolver:
 
     @staticmethod
     def _evaluate_formula(formula: str, variables: Dict[str, Any]) -> Any:
+        node, alias_by_column = MetricResolver._compile_formula(formula)
+        scoped_variables = {alias: variables[column] for column, alias in alias_by_column.items()}
+        return MetricResolver._evaluate_formula_node(node, scoped_variables)
+
+    @staticmethod
+    def _compile_formula(formula: str, *, for_validation: bool = False) -> tuple[ast.expr, Dict[str, str]]:
         alias_by_column: Dict[str, str] = {}
+        prefix = "v"
+        if for_validation:
+            # A caller-written bare name must not match an alias assigned to a field.
+            prefix = "__metric_field_"
+            while prefix in formula:
+                prefix = "_" + prefix
 
         def replace_column(match: Any) -> str:
             column = str(match.group(1)).strip()
+            if for_validation and not column:
+                return match.group(0)
             alias = alias_by_column.get(column)
             if alias is None:
-                alias = f"v{len(alias_by_column)}"
+                alias = f"{prefix}{len(alias_by_column)}"
                 alias_by_column[column] = alias
             return alias
 
-        rewritten_formula = extract_formula_columns(formula)
-        if not rewritten_formula:
+        if not extract_formula_columns(formula):
             raise MetricResolutionError("Formula metrics require [Column] references.")
-
         expression_text = FORMULA_COLUMN_PATTERN.sub(replace_column, formula)
         try:
             compiled_formula = ast.parse(expression_text, mode="eval")
         except SyntaxError as exc:
             raise MetricResolutionError(f"Invalid metric formula syntax: {exc.msg}.") from exc
-        scoped_variables = {
-            alias: variables[column]
-            for column, alias in alias_by_column.items()
-        }
-        return MetricResolver._evaluate_formula_node(compiled_formula.body, scoped_variables)
+        return compiled_formula.body, alias_by_column
 
     @staticmethod
     def _evaluate_formula_node(node: ast.AST, variables: Dict[str, Any]) -> Any:
