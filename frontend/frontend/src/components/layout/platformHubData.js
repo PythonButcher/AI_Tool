@@ -58,7 +58,7 @@ export const PLATFORM_APPLICATIONS = [
     iconKey: 'slipstream',
     featured: false,
     localLaunch: {
-      startup: 'Opens in a new tab. If Slipstream is stopped, run Launch-Slipstream-Desktop.cmd on this computer and try again.',
+      startup: 'If Slipstream is stopped, run Launch-Slipstream-Desktop.cmd on this computer and try again.',
     },
   },
   {
@@ -94,7 +94,7 @@ export const PLATFORM_VISUALS = [
     highlights: [
       'Devstream anchors live data prep, modeling, and analysis today',
       'Companion apps plug into shared identifiers and revision contracts',
-      'Hub navigation keeps open tools and working drafts intact',
+      'Switching between Devstream and the hub keeps Devstream drafts open',
     ],
     topicId: 'architecture',
   },

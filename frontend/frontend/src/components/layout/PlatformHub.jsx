@@ -383,8 +383,7 @@ export default function PlatformHub({ links = {}, headingRef }) {
                         <a
                           className="platform-hub__launch platform-hub__companion-launch"
                           href={localLaunch.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                          rel="noreferrer"
                           aria-describedby={`${hubId}-${app.id}-startup`}
                         >
                           Open local {app.name} <FaArrowRight aria-hidden="true" />

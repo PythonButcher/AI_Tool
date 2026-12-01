@@ -75,8 +75,8 @@ test.each([
     const link = slipstream.getByRole('link', { name: 'Open local Slipstream' });
     expect(slipstream.getByText('Local')).toBeVisible();
     expect(link).toHaveAttribute('href', 'http://localhost:5173/');
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).not.toHaveAttribute('target');
+    expect(link).toHaveAttribute('rel', 'noreferrer');
     expect(link).toHaveAccessibleDescription(/Launch-Slipstream-Desktop\.cmd/);
     for (let step = 0; step < 20 && document.activeElement !== link; step += 1) userEvent.tab();
     expect(link).toHaveFocus();

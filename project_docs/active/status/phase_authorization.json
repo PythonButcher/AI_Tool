@@ -22,8 +22,8 @@
   "user_implementation_authorization": {
     "approved_by": "User",
     "approved_at": "2026-11-30",
-    "evidence": "After reviewing the same-device launch proposal, the user directed this Codex chat to get the connection done.",
-    "instruction": "Wire up the local Slipstream launch in the Datastream hub and verify the first manual ledger workflow.",
+    "evidence": "The user directed this Codex chat to wire the local connection, then explicitly requested that both directions work in the same tab.",
+    "instruction": "Deliver and verify local Slipstream navigation in the current tab, including return to the Datastream hub.",
     "codex_frontend_implementation_authorized": true
   },
   "semantic_model_builder_work_checkpoint": {

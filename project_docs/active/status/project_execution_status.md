@@ -5,19 +5,19 @@
 - **Current Gate**: Open local Slipstream from the Datastream hub
 - **Roadmap Phase**: Phase 0
 - **Phase State**: `AWAITING USER ACCEPTANCE`
-- **What This State Means**: The same-device launch and manual ledger workflow passed engineering verification.
-- **Current Milestone**: Local launch and ledger verification
+- **What This State Means**: Local Slipstream navigation passed the browser round trip in one tab.
+- **Current Milestone**: Local Slipstream launch and return
 - **Automatic Continuation**: `WAIT_FOR_USER`
 - **Current Owner**: User
 - **Backend Readiness**: `complete`
 - **Frontend Readiness**: `not_applicable`
 - **Next Action**: Return the browser decision in chat.
-- **Required Action**: User acceptance of the local Slipstream launch.
+- **Required Action**: User acceptance of the local Slipstream launch and return in one tab.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
 - **Roadmap**: `project_docs/active/future/codex/three_project_data_platform_review.md`
 - **Active Handoff**: None.
-- **Latest Verification**: The production build passed with existing warnings. In the browser, the hub opened a separate Slipstream tab. Devstream imported the built-in ledger CSV and summed six rows to $48,920.50, matching Slipstream's printed control total. Credit CR-9061 traced back to page 2 in Slipstream.
+- **Latest Verification**: In the browser, the hub launch, browser Back and Slipstream's Datastream link all used the same tab. The manual ledger pilot matched the printed $48,920.50 control total from six imported rows and traced credit CR-9061 back to page 2.
 
 ## Paused Semantic Model Builder Review
 

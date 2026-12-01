@@ -6,7 +6,7 @@ This folder contains deferred Codex-authored audits, plans, and goal records. Th
 | --- | --- | --- |
 | Three-project data platform | [Five platform capabilities](three_project_data_platform_review.md) | Ranked product capabilities, how the projects fit together, and a first release to test. |
 | Business self-service and app integration | [Datastream business integration goal](datastream_business_integration_goal.md) | Deferred prompt for a governed pilot across Devstream, Slipstream, and Context Ledger. |
-| Standalone publishing portal | [Datastream Publishing Portal — Standalone Application Build Plan](datastream_publishing_portal_standalone_application_build_plan.md) | Publisher and viewer workflows, Excel-style reports, storage and permissions, reusable agent harness, and phased kickoff. |
+| Standalone publishing portal | [Build plan and Astra start prompt](datastream_publishing_portal_standalone_application_build_plan.md) | Three sections covering the themed UI shell, private publishing, and enterprise reporting and delivery. |
 | Account visibility and login memory | [Login and account visibility](context_engineering_and_login_memory_plan.md#account-group-and-workspace-visibility) | Account and group separation, resource visibility, and governed personal context. |
 | Semantic Model Builder | [Research and roadmap](semantic_model_builder_plan.md) | Data Model authoring, flat-file star schemas, business definition import, and versioned Data Hub models. |
 | Semantic Model Builder kickoff | [Codex kickoff](semantic_model_builder_kickoff.md) · [Gemini brief](semantic_model_builder_gemini_brief.md) | First backend assignment and the UI brief to activate after contract verification. |

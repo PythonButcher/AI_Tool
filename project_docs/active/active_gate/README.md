@@ -2,19 +2,19 @@ Goal: Open local Slipstream from the Datastream hub.
 
 ## User Outcome
 
-On a computer running both apps, the hub opens Slipstream in a new tab. An analyst can compare an exported ledger in Devstream and use a transaction ID to find its original source in Slipstream.
+On a computer running both apps, people can open Slipstream from the hub and return to Datastream in the same browser tab.
 
 ## Scope
 
-**Target Files**: PlatformShell, PlatformHub, the hub CSS and catalog copy, App tests, and the root README.
+**Target Files**: PlatformHub, hub catalog copy, App tests, and the root README.
 
 ## Contracts
 
-The exact build setting `REACT_APP_ENABLE_LOCAL_SLIPSTREAM=true` enables a native link to `http://localhost:5173/` on the approved hub hosts. The link uses `target="_blank"` and `rel="noopener noreferrer"`. The URL carries zero context fields. The hub shows startup guidance and the user starts Slipstream separately.
+The exact build setting `REACT_APP_ENABLE_LOCAL_SLIPSTREAM=true` enables a native link to `http://localhost:5173/` on the approved hub hosts. The link opens in the current tab and suppresses the referrer. Slipstream's Datastream link navigates to `http://localhost:3000/` in the current tab. Both destinations are fixed and carry zero context fields.
 
 ## Acceptance
 
-Check opt-in, default and non-local states, keyboard access, the fixed URL, and existing Devstream navigation. For the ledger pilot, export the built-in sample from Slipstream, compare its count and signed total in Devstream, and locate the credit by transaction ID in Slipstream.
+Check opt-in, default and non-local states, keyboard access, the fixed URLs, browser Back, and existing Devstream navigation. The tab count stays the same throughout launch and return.
 
 ## Verification
 
