@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <style>
+      html[data-theme="dark"] { color-scheme: dark; }
+      html[data-theme="light"] { color-scheme: light; }
+      .startup { padding: 1rem; font-family: system-ui, sans-serif; }
+    </style>
+    <noscript><style>.startup { display: none; }</style></noscript>
+    <link rel="icon" href="/stream-mark.png" />
+    <title>Report library · Datastream Publishing Portal</title>
+    <script>
+      try {
+        if (localStorage.getItem('theme') === 'light') document.documentElement.dataset.theme = 'light';
+      } catch {
+        // The portal can still switch themes in memory when storage is blocked.
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"><p class="startup" role="status">Opening Publishing Portal…</p></div>
+    <noscript>Enable JavaScript to browse the Datastream Publishing Portal.</noscript>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

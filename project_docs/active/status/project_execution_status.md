@@ -1,23 +1,27 @@
 # Project Execution Status
 
-## Current Gate: Open local Slipstream from the Datastream hub
+## Current Gate: Build the standalone Publishing Portal shell
 
-- **Current Gate**: Open local Slipstream from the Datastream hub
-- **Roadmap Phase**: Phase 0
+- **Current Gate**: Build the standalone Publishing Portal shell
+- **Roadmap Phase**: Phase 1
 - **Phase State**: `AWAITING USER ACCEPTANCE`
-- **What This State Means**: Local Slipstream navigation passed the browser round trip in one tab.
-- **Current Milestone**: Local Slipstream launch and return
+- **What This State Means**: The standalone Section 1 reader shell passed engineering verification. The Library and report use local sample data.
+- **Current Milestone**: Publishing Portal Section 1 reader shell
 - **Automatic Continuation**: `WAIT_FOR_USER`
 - **Current Owner**: User
-- **Backend Readiness**: `complete`
+- **Backend Readiness**: `backend_not_ready`
 - **Frontend Readiness**: `not_applicable`
-- **Next Action**: Return the browser decision in chat.
-- **Required Action**: User acceptance of the local Slipstream launch and return in one tab.
+- **Next Action**: User returns the Section 1 browser decision in chat.
+- **Required Action**: Browser acceptance belongs to the user. Live Devstream publishing requires separate Section 2 authorization.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
-- **Roadmap**: `project_docs/active/future/codex/three_project_data_platform_review.md`
+- **Roadmap**: `project_docs/active/future/codex/datastream_publishing_portal_standalone_application_build_plan.md` (Section 1)
 - **Active Handoff**: None.
-- **Latest Verification**: In the browser, the hub launch, browser Back and Slipstream's Datastream link all used the same tab. The manual ledger pilot matched the printed $48,920.50 control total from six imported rows and traced credit CR-9061 back to page 2.
+- **Latest Verification**: Portal production build and six Chrome tests passed, including Library navigation, direct refresh, missing routes, keyboard modes, storage-denied theme switching, print rendering and report totals. Both themes fit 1440, 390 and 320 pixels. June reconciled to $128,450 actual and $132,000 budget across all three modes. [Local run instructions](../../../publishing_portal/README.md).
+
+## Pending Slipstream Acceptance
+
+The user still owns the browser decision for the local same-tab launch from the Hub and return from Slipstream. Engineering verified launch, Back and the Datastream return link in one tab. The manual ledger pilot matched the printed $48,920.50 control total from six imported rows and traced credit CR-9061 to page 2. The [authorization record](phase_authorization.json) retains the Slipstream scope, approval and gate revision.
 
 ## Paused Semantic Model Builder Review
 

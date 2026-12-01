@@ -1,25 +1,27 @@
-Goal: Open local Slipstream from the Datastream hub.
+Goal: Build the standalone Publishing Portal shell.
 
 ## User Outcome
 
-On a computer running both apps, people can open Slipstream from the hub and return to Datastream in the same browser tab.
+Readers can search the local Library, open a sample report by URL and inspect the same figures in Dashboard, Table and Print.
 
 ## Scope
 
-**Target Files**: PlatformHub, hub catalog copy, App tests, and the root README.
+**Target Files**: `publishing_portal/**` and the active gate, status and authorization records.
+
+Limit the reader shell to the searchable Library and one fixture-backed report. The [portal README](../../../publishing_portal/README.md) describes local operation.
 
 ## Contracts
 
-The exact build setting `REACT_APP_ENABLE_LOCAL_SLIPSTREAM=true` enables a native link to `http://localhost:5173/` on the approved hub hosts. The link opens in the current tab and suppresses the referrer. Slipstream's Datastream link navigates to `http://localhost:3000/` in the current tab. Both destinations are fixed and carry zero context fields.
+Use [Section 1 of the Publishing Portal plan](../future/codex/datastream_publishing_portal_standalone_application_build_plan.md#1-build-the-datastream-themed-portal-shell). Use local fixture rows, one as-of date and shared filters. Mirror the Hub and Devstream theme. App dependencies and assets belong under the portal boundary.
 
 ## Acceptance
 
-Check opt-in, default and non-local states, keyboard access, the fixed URLs, browser Back, and existing Devstream navigation. The tab count stays the same throughout launch and return.
+Verify Library search, empty results, direct and missing routes, report modes, shared totals, keyboard focus, both themes and narrow layouts. Clearly identify preview-only content.
 
 ## Verification
 
-Run `npm --prefix frontend/frontend test -- --watchAll=false --runInBand src/components/layout/PlatformHub.test.jsx src/App.test.jsx`, `npm --prefix frontend/frontend run build`, `python .codex/hooks/ci_harness_check.py`, and `git diff --check`.
+Run `npm --prefix publishing_portal run build`, `npm --prefix publishing_portal test`, `python .codex/hooks/ci_harness_check.py`, `python C:/Users/18022/.codex/skills/active-gate-governance/scripts/check_active_gate.py project_docs/active/active_gate .` and `git diff --check`.
 
 ## Owner And Control Return
 
-Codex owns implementation and engineering verification. The user owns browser acceptance in chat.
+The user owns the Section 1 browser decision in chat. Stop implementation here. Any further section requires its own authorization.
