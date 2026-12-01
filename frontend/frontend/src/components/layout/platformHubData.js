@@ -57,6 +57,9 @@ export const PLATFORM_APPLICATIONS = [
     description: 'Work with documents and trace extracted information back to source evidence.',
     iconKey: 'slipstream',
     featured: false,
+    localLaunch: {
+      startup: 'Opens in a new tab. If Slipstream is stopped, run Launch-Slipstream-Desktop.cmd on this computer and try again.',
+    },
   },
   {
     id: 'context-ledger',
@@ -190,10 +193,11 @@ export const CONTEXT_TOPICS = [
     availableNow: false,
     title: 'Focused apps unified by shared data contracts',
     summary:
-      'Devstream handles preparation, modeling, analytics, AI Chat, and ML today. Planned companion apps add document evidence, governance, and published reporting without duplicating definitions.',
+      'Devstream handles preparation, modeling, analytics, AI Chat, and ML today. Companion apps cover document evidence, governance, and published reporting.',
     points: [
       'Devstream (available): active studio for tables, semantic models, BI Chat, and local ML.',
-      'Slipstream & Context Ledger (planned): document extraction and governed Blueprints with source receipts.',
+      'Slipstream: inspect source documents and export ledger rows for analysis in Devstream. Local launch requires setup.',
+      'Context Ledger (planned): governed Blueprints with source receipts.',
       'Publishing Portal (planned): versioned Dashboard, Table, and Print consumption for business readers.',
     ],
     relatedGuideId: 'first-dataset',

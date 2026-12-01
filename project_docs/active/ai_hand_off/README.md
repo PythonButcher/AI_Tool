@@ -10,7 +10,7 @@ Antigravity owns bounded frontend implementation, React/CSS, UI rendering, and f
 
 ## Active Handoffs And Goal Prompts
 
-[Semantic Model Builder](semantic_model_builder.md) is the active Gemini assignment through Antigravity. Consult [status](../status/project_execution_status.md) and the [sole gate](../active_gate/README.md) before acting.
+Consult [status](../status/project_execution_status.md) and the [sole gate](../active_gate/README.md) for current ownership.
 
 Completed handoffs belong outside this active folder.
 

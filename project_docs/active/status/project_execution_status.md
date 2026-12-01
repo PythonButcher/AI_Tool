@@ -1,23 +1,27 @@
 # Project Execution Status
 
-## Current Gate: Author named semantic model revisions in Data Model
+## Current Gate: Open local Slipstream from the Datastream hub
 
-- **Current Gate**: Author named semantic model revisions in Data Model
-- **Roadmap Phase**: 2
-- **Phase State**: `IN PROGRESS`
-- **What This State Means**: The frontend handoff returned and requires Codex source and build review.
-- **Current Milestone**: Step 1: Implement the dataset-scoped model editor and Data Hub entry
-- **Automatic Continuation**: `CONTINUE`
-- **Current Owner**: Codex
-- **Backend Readiness**: `backend_contract_ready`
-- **Frontend Readiness**: `backend_contract_ready`
-- **Next Action**: Follow [the sole active gate](../active_gate/README.md) and the current Required Action.
-- **Required Action**: Review `project_docs/active/ai_hand_off/semantic_model_builder.md` and its returned evidence.
+- **Current Gate**: Open local Slipstream from the Datastream hub
+- **Roadmap Phase**: Phase 0
+- **Phase State**: `AWAITING USER ACCEPTANCE`
+- **What This State Means**: The same-device launch and manual ledger workflow passed engineering verification.
+- **Current Milestone**: Local launch and ledger verification
+- **Automatic Continuation**: `WAIT_FOR_USER`
+- **Current Owner**: User
+- **Backend Readiness**: `complete`
+- **Frontend Readiness**: `not_applicable`
+- **Next Action**: Return the browser decision in chat.
+- **Required Action**: User acceptance of the local Slipstream launch.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
-- **Roadmap**: `project_docs/active/semantic_models/README.md`
-- **Active Handoff**: `project_docs/active/ai_hand_off/semantic_model_builder.md` — returned for Codex review: Implemented Data Hub launch and Semantic Model Builder with validation, revision save/reopen, drift/conflict/retry handling, theme-aligned enterprise UI, 40/40 focused tests passing, and clean production build.
-- **Latest Verification**: 96 builder, saved dataset, Analytics query, relationship, and Business Object tests passed. Four NLP chart regressions passed. Changed Python compilation and the CI harness passed. The normal Flask app mounted all four routes.
+- **Roadmap**: `project_docs/active/future/codex/three_project_data_platform_review.md`
+- **Active Handoff**: None.
+- **Latest Verification**: The production build passed with existing warnings. In the browser, the hub opened a separate Slipstream tab. Devstream imported the built-in ledger CSV and summed six rows to $48,920.50, matching Slipstream's printed control total. Credit CR-9061 traced back to page 2 in Slipstream.
+
+## Paused Semantic Model Builder Review
+
+Codex still owns the returned frontend review. The [review checkpoint](../semantic_models/frontend_review_checkpoint.md) preserves the assignment, contract, and verification instructions. Gemini reported 40 focused tests and a clean build. The API gate passed 96 focused tests and four NLP chart regressions.
 
 ## Pending Analysis and Dashboard Acceptance
 

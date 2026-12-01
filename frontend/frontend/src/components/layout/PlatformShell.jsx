@@ -8,6 +8,8 @@ import { DEVSTREAM_WORKSPACE_ID } from './workspacePortal';
 const APP_PARAMETER = 'app';
 const DEVSTREAM_APP = 'devstream';
 const LEGACY_DEVSTREAM_APP = 'datastream';
+const LOCAL_SLIPSTREAM_HREF = 'http://localhost:5173/';
+const LOCAL_HUB_HOSTS = new Set(['localhost', '127.0.0.1']);
 
 function isDevstream(href) {
   const app = new URL(href).searchParams.get(APP_PARAMETER);
@@ -78,10 +80,14 @@ export default function PlatformShell({ Workspace }) {
 
   const hubLink = { href: platformHref(href, false), onClick: handleNavigation };
   const devstreamLink = { href: platformHref(href, true), onClick: handleNavigation };
+  const links = { devstream: devstreamLink };
+  if (process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM === 'true' && LOCAL_HUB_HOSTS.has(new URL(href).hostname)) {
+    links.slipstream = { href: LOCAL_SLIPSTREAM_HREF };
+  }
 
   return (
     <MuiThemeContext workspaceVisible={showWorkspace}>
-      {!showWorkspace && <PlatformHub links={{ devstream: devstreamLink }} headingRef={hubHeadingRef} />}
+      {!showWorkspace && <PlatformHub links={links} headingRef={hubHeadingRef} />}
       {/* Keep open tools and working data mounted across trips to the hub. */}
       {hasOpenedWorkspace && (
         <div id={DEVSTREAM_WORKSPACE_ID} ref={workspaceRef} hidden={!showWorkspace}>

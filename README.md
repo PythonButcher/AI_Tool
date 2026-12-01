@@ -117,6 +117,12 @@ cd frontend
 npm install
 npm start
 
+### Open Slipstream from the local Datastream hub
+
+Run `gemini/Launch-Slipstream-Desktop.cmd` from the Slipstream checkout on the same computer. Set `REACT_APP_ENABLE_LOCAL_SLIPSTREAM=true` before starting or building the Datastream frontend. For local development, you can put that line in `frontend/frontend/.env.development.local` and restart the frontend. Open the Datastream hub on `localhost` or `127.0.0.1` and select **Open local Slipstream**.
+
+To compare a ledger, review the original in Slipstream's Data Table and clear filters before exporting the full CSV. Upload the CSV as working data in Devstream and compare the row count and signed sum with the source. If a transaction needs investigation, copy its ID back into Slipstream's Data Table filter and select the matching row to inspect the source. The CSV is a separate copy of the rows.
+
 Usage
 
 Upload a dataset via drag-and-drop or file selection.

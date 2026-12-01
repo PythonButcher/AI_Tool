@@ -361,7 +361,7 @@ export default function PlatformHub({ links = {}, headingRef }) {
             <div className="platform-hub__companions">
               {companionApps.map(app => {
                 const Icon = APP_ICONS[app.iconKey] || FaLayerGroup;
-                const link = links[app.id];
+                const localLaunch = app.localLaunch && links[app.id];
                 return (
                   <article
                     key={app.id}
@@ -372,12 +372,26 @@ export default function PlatformHub({ links = {}, headingRef }) {
                       <span className="platform-hub__app-icon">
                         <Icon aria-hidden="true" />
                       </span>
-                      <span className="platform-hub__status" data-available={link ? '' : undefined}>
-                        {link ? 'Available' : 'Planned'}
+                      <span className="platform-hub__status" data-available={localLaunch ? '' : undefined}>
+                        {localLaunch ? 'Local' : 'Planned'}
                       </span>
                     </div>
                     <h2 id={`platform-app-${app.id}`}>{app.name}</h2>
                     <p>{app.description}</p>
+                    {localLaunch && (
+                      <>
+                        <a
+                          className="platform-hub__launch platform-hub__companion-launch"
+                          href={localLaunch.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-describedby={`${hubId}-${app.id}-startup`}
+                        >
+                          Open local {app.name} <FaArrowRight aria-hidden="true" />
+                        </a>
+                        <p id={`${hubId}-${app.id}-startup`}>{app.localLaunch.startup}</p>
+                      </>
+                    )}
                   </article>
                 );
               })}

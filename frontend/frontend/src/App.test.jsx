@@ -14,6 +14,7 @@ jest.mock('./features/whiteboard/WhiteBoard', () => () => null);
 jest.mock('./features/data-model/SourceModelCanvas', () => ({ workspaceId }) => workspaceId || null);
 
 const originalFetch = global.fetch;
+const originalSlipstreamFlag = process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM;
 
 beforeEach(() => {
   localStorage.clear();
@@ -26,7 +27,12 @@ beforeEach(() => {
   };
 });
 
-afterEach(() => { global.fetch = originalFetch; });
+afterEach(() => {
+  global.fetch = originalFetch;
+  if (originalSlipstreamFlag === undefined) delete process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM;
+  else process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM = originalSlipstreamFlag;
+  jest.restoreAllMocks();
+});
 
 function renderApp(address = '/?app=devstream') {
   window.history.replaceState(null, '', address);
@@ -46,6 +52,42 @@ async function traverseBrowser(direction) {
     await navigated;
   });
 }
+
+test.each([
+  ['localhost', 'true', true],
+  ['127.0.0.1', 'true', true],
+  ['localhost', undefined, false],
+  ['localhost', 'false', false],
+  ['localhost', 'TRUE', false],
+  ['localhost.example.com', 'true', false],
+])('offers the Slipstream launch on %s with flag %s only when eligible', (host, flag, enabled) => {
+  if (flag === undefined) delete process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM;
+  else process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM = flag;
+  const address = '/?source=example#notes';
+  jest.spyOn(window, 'location', 'get').mockReturnValue(
+    new URL(address, `http://${host}:3000`)
+  );
+  global.fetch = jest.fn();
+  renderApp(address);
+
+  const slipstream = within(screen.getByRole('article', { name: 'Slipstream' }));
+  if (enabled) {
+    const link = slipstream.getByRole('link', { name: 'Open local Slipstream' });
+    expect(slipstream.getByText('Local')).toBeVisible();
+    expect(link).toHaveAttribute('href', 'http://localhost:5173/');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveAccessibleDescription(/Launch-Slipstream-Desktop\.cmd/);
+    for (let step = 0; step < 20 && document.activeElement !== link; step += 1) userEvent.tab();
+    expect(link).toHaveFocus();
+  } else {
+    expect(slipstream.getByText('Planned')).toBeVisible();
+    expect(slipstream.queryByRole('link')).not.toBeInTheDocument();
+  }
+  expect(screen.getAllByRole('link')).toHaveLength(enabled ? 2 : 1);
+  expect(global.fetch).not.toHaveBeenCalled();
+  expect(axios.get).not.toHaveBeenCalled();
+});
 
 test('the default hub opens Devstream with the keyboard and preserves its destination across navigation', async () => {
   renderApp('/?source=example#notes');

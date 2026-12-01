@@ -579,7 +579,7 @@
   background: var(--hub-accent-hover);
 }
 
-/* Open 3-Column Companion Planned Apps (Zero Borders) */
+/* Companion app cards */
 .platform-hub__companions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -614,6 +614,11 @@
   color: var(--text-secondary);
   font-size: 0.81rem;
   line-height: 1.48;
+}
+
+.platform-hub__companion-launch {
+  align-self: flex-start;
+  white-space: normal;
 }
 
 /* ─── Open Borderless Knowledge & Roadmap Band ─── */

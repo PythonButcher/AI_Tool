@@ -1,6 +1,32 @@
 {
   "schema_version": 1,
   "authorized_work": {
+    "name": "Open local Slipstream from the Datastream hub",
+    "allowed_paths": [
+      "README.md",
+      "project_docs/active/active_gate/README.md",
+      "project_docs/active/status/project_execution_status.md",
+      "project_docs/active/status/phase_authorization.json",
+      "project_docs/active/ai_hand_off/README.md",
+      "project_docs/active/ai_hand_off/semantic_model_builder.md",
+      "project_docs/active/semantic_models/frontend_review_checkpoint.md",
+      "frontend/frontend/src/App.test.jsx",
+      "frontend/frontend/src/components/layout/PlatformShell.jsx",
+      "frontend/frontend/src/components/layout/PlatformHub.jsx",
+      "frontend/frontend/src/components/layout/PlatformHub.css",
+      "frontend/frontend/src/components/layout/platformHubData.js"
+    ]
+  },
+  "authorization_state": "AUTHORIZED",
+  "lifecycle_state": "AWAITING USER ACCEPTANCE",
+  "user_implementation_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-11-30",
+    "evidence": "After reviewing the same-device launch proposal, the user directed this Codex chat to get the connection done.",
+    "instruction": "Wire up the local Slipstream launch in the Datastream hub and verify the first manual ledger workflow.",
+    "codex_frontend_implementation_authorized": true
+  },
+  "semantic_model_builder_work_checkpoint": {
     "name": "Author named semantic model revisions in Data Model",
     "allowed_paths": [
       "project_docs/active/active_gate/README.md",
@@ -19,9 +45,7 @@
       "frontend/frontend/src/features/data-model/SemanticModelBuilder.test.jsx"
     ]
   },
-  "authorization_state": "AUTHORIZED",
-  "lifecycle_state": "IN PROGRESS",
-  "user_implementation_authorization": {
+  "semantic_model_builder_implementation_authorization": {
     "approved_by": "User",
     "approved_at": "2026-11-29",
     "evidence": "The November 29 semantic model builder delegation explicitly authorizes this chat to start Phase 1 in the shared checkout.",
@@ -33,7 +57,7 @@
     "approved_at": "2026-11-29",
     "owner": "Gemini",
     "runner": "Antigravity",
-    "handoff": "project_docs/active/ai_hand_off/semantic_model_builder.md",
+    "handoff": "project_docs/active/semantic_models/frontend_review_checkpoint.md",
     "requirement": "Use the exact verified dataset-scoped contract. Return frontend evidence to Codex for integration review."
   },
   "analytics_dashboard_closeout_authorization": {
@@ -526,6 +550,12 @@
     "project_docs/active/semantic_models/README.md",
     "project_docs/active/contracts/semantic_model_builder.md",
     "project_docs/active/ai_hand_off/semantic_model_builder.md",
+    "project_docs/active/semantic_models/frontend_review_checkpoint.md",
+    "frontend/frontend/src/App.test.jsx",
+    "frontend/frontend/src/components/layout/PlatformShell.jsx",
+    "frontend/frontend/src/components/layout/PlatformHub.jsx",
+    "frontend/frontend/src/components/layout/PlatformHub.css",
+    "frontend/frontend/src/components/layout/platformHubData.js",
     "backend/repositories/semantic_model_repository.py",
     "backend/services/semantic_model_builder.py",
     "tests/test_semantic_model_builder.py",

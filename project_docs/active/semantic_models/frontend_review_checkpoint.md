@@ -1,3 +1,7 @@
+# Semantic Model Builder frontend review checkpoint
+
+Gemini returned the frontend assignment with 40 focused tests and a clean production build. Codex source and integration review is paused.
+
 Goal: Let a Devstream user choose a saved Data Hub dataset and validate, save, or reopen a named semantic model revision in Data Model.
 
 ## User Value
