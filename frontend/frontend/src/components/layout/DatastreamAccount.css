@@ -1,0 +1,63 @@
+.datastream-account {
+  position: relative;
+  min-width: 0;
+}
+
+.datastream-account summary,
+.datastream-account button {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 34px;
+  padding: .35rem .65rem;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: var(--bg-secondary-soft);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: .82rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.datastream-account summary::-webkit-details-marker { display: none; }
+.datastream-account button:disabled { cursor: wait; opacity: .65; }
+
+.datastream-account__panel {
+  position: absolute;
+  z-index: 30;
+  inset: calc(100% + 6px) 0 auto auto;
+  display: grid;
+  gap: .75rem;
+  width: min(19rem, calc(100vw - 2rem));
+  padding: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-primary);
+  box-shadow: var(--shadow-xl);
+  color: var(--text-primary);
+  font-size: .9rem;
+}
+
+.datastream-account__panel h2,
+.datastream-account__panel p { margin: 0; }
+.datastream-account__panel h2 { font-size: 1rem; }
+.datastream-account__form,
+.datastream-account__form label { display: grid; gap: .45rem; }
+
+.datastream-account__form input {
+  width: 100%;
+  padding: .4rem .55rem;
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  background: var(--bg-primary);
+  color: inherit;
+  font: inherit;
+}
+
+@media (max-width: 600px) {
+  .datastream-account__panel {
+    position: fixed;
+    inset: 5rem 1rem auto auto;
+  }
+}

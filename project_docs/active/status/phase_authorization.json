@@ -1,8 +1,16 @@
 {
   "schema_version": 1,
   "authorized_work": {
-    "name": "Verify local Datastream test-account sign-in in the Publishing Portal",
+    "name": "Connect Datastream test sign-in and publishing across the local platform",
     "allowed_paths": [
+      "README.md",
+      "Start-Datastream.ps1",
+      "frontend/frontend/src/**",
+      "frontend/frontend/package.json",
+      "frontend/frontend/package-lock.json",
+      "publishing_portal/src/**",
+      "publishing_portal/test/**",
+      "project_docs/active/future/codex/datastream_publishing_portal_standalone_application_build_plan.md",
       "backend/publishing_portal.py",
       "tests/test_devstream_portal_integration.py",
       "publishing_portal/backend/api.py",
@@ -28,7 +36,7 @@
     ]
   },
   "authorization_state": "AUTHORIZED",
-  "lifecycle_state": "AWAITING USER ACCEPTANCE",
+  "lifecycle_state": "IN PROGRESS",
   "antigravity_harness_refinement_authorization": {
     "approved_by": "User",
     "approved_at": "2026-12-02",
@@ -36,6 +44,13 @@
     "instruction": "Update Antigravity handoff validation, template, and execution skills to remove artificial component/CSS/test bottlenecks and require live visual and environment awareness while preserving Codex governance."
   },
   "user_implementation_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-12-02",
+    "evidence": "The user rejected standalone Portal verification and explicitly directed implementation of Hub sign-in across applications, Portal launch from the Hub, and publishing from Devstream and Slipstream. The user authorized separate agents as needed.",
+    "instruction": "Deliver an integrated local platform flow using the developer and reader test accounts. Preserve the future real identity provider boundary and verify the actual app-to-app journey.",
+    "codex_frontend_implementation_authorized": true
+  },
+  "publishing_portal_standalone_verification_authorization": {
     "approved_by": "User",
     "approved_at": "2026-12-02",
     "evidence": "The user assigned this chat the Portal test sign-in repair and explicitly authorized Codex to own and edit the frontend for this bounded assignment.",
@@ -622,6 +637,14 @@
     "acceptance": "Accepted by the user in chat on 2026-11-22."
   },
   "allowed_paths": [
+    "README.md",
+    "Start-Datastream.ps1",
+    "frontend/frontend/src/**",
+    "frontend/frontend/package.json",
+    "frontend/frontend/package-lock.json",
+    "publishing_portal/src/**",
+    "publishing_portal/test/**",
+    "project_docs/active/future/codex/datastream_publishing_portal_standalone_application_build_plan.md",
     "backend/publishing_portal.py",
     "tests/test_devstream_portal_integration.py",
     "publishing_portal/backend/api.py",

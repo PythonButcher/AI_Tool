@@ -1,18 +1,18 @@
 # Project Execution Status
 
-## Current Gate: Local Publishing Portal sign-in decision
+## Current Gate: Connect Datastream sign-in and publishing across apps
 
-- **Current Gate**: Local Publishing Portal sign-in decision
+- **Current Gate**: Connect Datastream sign-in and publishing across apps
 - **Roadmap Phase**: Phase 2
-- **Phase State**: `AWAITING USER ACCEPTANCE`
-- **What This State Means**: The bounded sign-in assignment passed engineering verification. The user owns the browser decision in chat.
-- **Current Milestone**: Local test-account sign-in decision
-- **Automatic Continuation**: `WAIT_FOR_USER`
-- **Current Owner**: User
+- **Phase State**: `IN PROGRESS`
+- **What This State Means**: The user reported the Portal service unavailable in their run and directed the platform integration. Codex owns delivery.
+- **Current Milestone**: Step 1: Connect shared sign-in and Portal launch
+- **Automatic Continuation**: `CONTINUE`
+- **Current Owner**: Codex
 - **Backend Readiness**: `backend_contract_ready`
-- **Frontend Readiness**: `not_applicable`
-- **Next Action**: The user returns their decision in chat.
-- **Required Action**: Wait for the user before taking on further Portal work.
+- **Frontend Readiness**: `backend_contract_ready`
+- **Next Action**: Codex executes `project_docs/active/active_gate/README.md`.
+- **Required Action**: Deliver and test one local Hub sign-in and source-to-reader publishing flow across the runnable applications.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
 - **Roadmap**: `project_docs/active/future/codex/datastream_publishing_portal_standalone_application_build_plan.md` (Section 2)
@@ -69,4 +69,4 @@ The [ML Studio contract](../contracts/ml_studio.md) retains capability limitatio
 
 ## Completion Rule
 
-The user owns final browser decisions in chat. This decision covers the local test-account sign-in assignment. The roadmap owns the wider private publishing and reader scope.
+The user owns final browser decisions in chat. Engineering return requires the actual Hub sign-in, app navigation and source-to-reader publishing checks.

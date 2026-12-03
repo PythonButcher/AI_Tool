@@ -366,7 +366,11 @@ class FrontendHandoffIntegrityTests(unittest.TestCase):
         with temporary:
             text = handoff.read_text(encoding="utf-8").replace("**Maximum Diff Lines**: 40", "**Maximum Diff Lines**: none")
             text = text.replace("**Required Change Coverage**: all target files", "**Required Change Coverage**: only the named required subset")
-            extra_targets = [f"- `frontend/frontend/src/Part{i}.jsx`" for i in range(1, 9)]
+            extra_targets = []
+            for i in range(1, 9):
+                rel = f"frontend/frontend/src/Part{i}.jsx"
+                (root / rel).write_text(f"export function Part{i}() {{ return <span>{i}</span>; }}\n", encoding="utf-8")
+                extra_targets.append(f"- `{rel}`")
             handoff.write_text(text + "\n" + "\n".join(extra_targets) + "\n", encoding="utf-8")
             (root / "frontend/frontend/src/Feature.jsx").write_text(
                 "export default function Feature() {\n  return <div className=\"feature\">Updated</div>;\n}\n",

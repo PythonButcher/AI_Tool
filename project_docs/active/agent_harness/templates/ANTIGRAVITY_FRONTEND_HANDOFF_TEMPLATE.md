@@ -125,17 +125,18 @@ Include this section when **Async Mutation** is yes. Use one line per field, eac
 
 ## Creative Latitude
 
-Antigravity may choose component composition, spacing, typography, restrained motion, accessible control treatment, micro-interactions, and concise copy within the existing design system when those choices preserve the contract and required hierarchy.
+Antigravity may choose component decomposition, spacing, typography, restrained motion, accessible control treatment, micro-interactions, and concise copy within the existing design system when those choices preserve the contract and required hierarchy. Favor cohesive enterprise UI aligned with the host theme tokens across both dark and light modes, clean architectural radii and hairline dividers, and zero pill-badge clutter or redundant nested outlines. Write clean, multi-line JSX and CSS rather than compressing code to save lines.
 
 ## Acceptance Checklist
 
 - [ ] The exact success and empty payloads render correctly.
-- [ ] Loading, empty, error, success, validation, pending, and applicable conflict states are covered.
+- [ ] Loading, empty, error, success, validation, pending, service-offline, and applicable conflict states are covered and visibly discoverable.
 - [ ] Server, local, URL, and asynchronous state remain explicitly separated.
-- [ ] Accessible names, keyboard interaction, focus, duplicate-submit prevention, and error announcements are verified.
+- [ ] Accessible names, keyboard interaction, focus, duplicate-submit prevention, z-index layering, and error announcements are verified across desktop and mobile widths in both dark and light themes.
 - [ ] No excluded path or undocumented backend assumption was added.
 - [ ] For async mutations, every Async Mutation Acceptance scenario has a focused test with the stated assertion; a passing suite alone does not prove coverage.
 - [ ] Every Preserved Controls assertion passes; check visibility and interaction after the new state transitions.
+- [ ] Live local ports were checked so any stopped backend dependency is reported clearly to the user on return.
 
 ## Verification And Stop Point
 
@@ -147,6 +148,6 @@ Run:
 - `git diff --name-only`
 - `python .gemini/skills/status-tracker-skill/scripts/update_status.py return --handoff HANDOFF_FILE --summary "CONCISE EVIDENCE"`
 
-The governed return command rejects missing or empty targets, suspicious shrinkage, out-of-scope frontend files, missing required changes, forbidden inline styles, whitespace errors, and a return with no durable source diff. Return the exact changed-file list, each command and exit result, a concise evidence summary, and any contract mismatch, then stop for Codex review. Do not begin adjacent work or claim browser acceptance.
+The governed return command supports up to 12 modular target files, excludes stylesheets (`*.css`) and test suites (`*.test.*`, `*.spec.*`, `test/*`) from the implementation diff budget, and permits CSS custom-property bridges (`style={{ '--token': value }}`), while rejecting missing or empty targets, suspicious shrinkage, out-of-scope frontend files, missing required changes, static inline styles, whitespace errors, and a return with no durable source diff. Return the plain-English user outcome (plus any stopped local backend start command), the exact changed-file list, each command and exit result, and any contract mismatch, then stop for Codex review. Do not begin adjacent work or claim browser acceptance.
 
 For a repair return, quote the exact named regression test result and identify the final source lines where the contract field enters state, survives other response types, and controls the action. A passing suite without that named test is not a repair return.
