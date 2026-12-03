@@ -129,7 +129,11 @@ python -m backend.datastream_local --init
 
 Save the printed `dev` and `user` passwords privately. The launcher uses the same settings on later runs. Start again with `python -m backend.datastream_local`, without `--init`. Keep the terminal open while you work. Ctrl+C stops its services.
 
+To start just the Hub, run `python -m backend.datastream_local --hub-only`. Add `--init` if you are creating the accounts for the first time. The Hub handles sign-in with the same private account file while the other apps are stopped. If the Hub is already running in an old terminal, restart it to load the account handler.
+
 Open [Datastream Hub](http://localhost:3000/) in two separate browser profiles. Select **Sign in** in the Hub and use `dev` in one profile and `user` in the other. Use the Hub links to open Devstream, Slipstream and the Publishing Portal. Keep `localhost` in the address so the apps share the account cookie within each profile.
+
+The developer sees all app cards. The reader sees only Slipstream and Publishing Portal. The apps need their own services when you open them. Their service status does not decide which cards you see or whether you can sign in.
 
 - In Devstream, choose a saved dataset in **Data Hub** and select **Publish selected dataset**. Pick columns and, if needed, filter the rows. Review the snapshot and select **Approve and publish**.
 - In Slipstream, open the **Data Table**, filter the rows you want and select **Publish selected rows**. Review the snapshot before publishing.
@@ -137,7 +141,7 @@ Open [Datastream Hub](http://localhost:3000/) in two separate browser profiles. 
 
 The launcher looks for Slipstream at `D:\Tool\gemini`. Use `--slipstream <path>` for another checkout or `--skip-slipstream` to run without it. Slipstream must have its local Python and Node dependencies installed. If an older local server occupies a port, close its terminal or use the matching `--hub-port`, `--portal-port`, `--publishing-port`, `--devstream-port` or `--slipstream-port` option. The launcher reports startup errors in the private `Datastream\PublishingPortal\logs` folder under `%LOCALAPPDATA%`.
 
-With Chrome installed, run `python tests/run_datastream_platform_browser.py` to repeat the browser check with disposable accounts and data.
+With Chrome installed, run `python tests/run_datastream_platform_browser.py` to repeat the browser check with disposable accounts and data. Add `--hub-only` to check both roles with the companion services stopped.
 
 ### Open Slipstream by itself
 

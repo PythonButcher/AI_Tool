@@ -44,21 +44,21 @@ def seed(workspace: Path) -> None:
             raise RuntimeError(f"Devstream smoke-test save failed ({save.status_code}).")
 
 
-def serve(workspace: Path, slipstream: Path, ports: list[int]) -> None:
+def serve(workspace: Path, slipstream: Path, ports: list[int], hub_only: bool) -> None:
     from backend.datastream_local import launch
 
     signal.signal(signal.SIGBREAK, signal.default_int_handler)
     names = ("hub_port", "portal_port", "publishing_port", "devstream_port", "slipstream_port")
-    options = SimpleNamespace(**dict(zip(names, ports)), slipstream=slipstream, skip_slipstream=False)
+    options = SimpleNamespace(**dict(zip(names, ports)), slipstream=slipstream, skip_slipstream=False, hub_only=hub_only)
     cli = [sys.executable, "-m", "backend.publishing_portal", "--settings", str(workspace / "test-accounts.json")]
     try:
-        launch(options, workspace, cli, workspace=workspace)
+        launch(options, workspace, cli, workspace=workspace, require_companions=not hub_only)
     except KeyboardInterrupt:
         pass
 
 
-def exercise(slipstream: Path) -> None:
-    if not (slipstream / "slipstream-app/vite.config.js").is_file():
+def exercise(slipstream: Path, hub_only: bool) -> None:
+    if not hub_only and not (slipstream / "slipstream-app/vite.config.js").is_file():
         raise SystemExit("Pass --slipstream with the connected Slipstream checkout.")
     with TemporaryDirectory(prefix="datastream-platform-") as directory:
         workspace = Path(directory)
@@ -66,7 +66,10 @@ def exercise(slipstream: Path) -> None:
         env = {**os.environ, "PYTHONPATH": os.pathsep.join(search_paths),
                "SLIPSTREAM_DATA_DIR": str(workspace / "slipstream"), "SLIPSTREAM_FORMS_STORAGE": "disabled"}
         child = [sys.executable, str(Path(__file__).resolve()), "--slipstream", str(slipstream)]
-        subprocess.run([*child, "--child", "seed"], cwd=workspace, env=env, check=True)
+        if hub_only:
+            child.append("--hub-only")
+        else:
+            subprocess.run([*child, "--child", "seed"], cwd=workspace, env=env, check=True)
         cli = [sys.executable, "-m", "backend.publishing_portal", "--settings", str(workspace / "test-accounts.json")]
         provisioned = subprocess.run([*cli, "init-test-accounts"], cwd=workspace, env=env, capture_output=True, text=True, check=True)
         passwords = dict(line.split(": ", 1) for line in provisioned.stdout.splitlines())
@@ -85,7 +88,12 @@ def exercise(slipstream: Path) -> None:
                     raise RuntimeError(f"The disposable Datastream stack did not start. {ready.strip()}")
                 urls = {"hub": ports[0], "portal": ports[1], "slipstream": ports[4]}
                 config = {name: f"http://localhost:{port}" for name, port in urls.items()}
-                browser = ROOT / "publishing_portal/test/platform-browser.mjs"
+                if hub_only:
+                    for port in ports[1:]:
+                        with socket.socket() as probe:
+                            if probe.connect_ex(("127.0.0.1", port)) == 0:
+                                raise RuntimeError("A companion is listening during the Hub-only browser test.")
+                browser = ROOT / "publishing_portal/test" / ("hub-browser.mjs" if hub_only else "platform-browser.mjs")
                 subprocess.run(["node", str(browser)], input=json.dumps({**config, "passwords": passwords}),
                                text=True, cwd=ROOT, check=True, timeout=120)
             finally:
@@ -102,15 +110,16 @@ def main() -> None:
         raise SystemExit("This test uses the Windows local Datastream launcher.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--slipstream", type=Path, default=Path("D:/Tool/gemini"))
+    parser.add_argument("--hub-only", action="store_true")
     parser.add_argument("--child", choices=("seed", "serve"), help=argparse.SUPPRESS)
     parser.add_argument("ports", type=int, nargs="*", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.child == "seed":
         seed(Path.cwd())
     elif args.child == "serve":
-        serve(Path.cwd(), args.slipstream, args.ports)
+        serve(Path.cwd(), args.slipstream, args.ports, args.hub_only)
     else:
-        exercise(args.slipstream.resolve())
+        exercise(args.slipstream.resolve(), args.hub_only)
 
 
 if __name__ == "__main__":

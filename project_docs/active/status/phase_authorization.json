@@ -3,6 +3,10 @@
   "authorized_work": {
     "name": "Connect Datastream test sign-in and publishing across the local platform",
     "allowed_paths": [
+      "backend/datastream_accounts.py",
+      "frontend/frontend/src/hubIdentity.cjs",
+      "frontend/frontend/src/components/layout/PlatformHub.css",
+      "publishing_portal/test/hub-browser.mjs",
       "README.md",
       "backend/datastream_local.py",
       "tests/run_datastream_platform_browser.py",
@@ -51,10 +55,22 @@
   },
   "user_implementation_authorization": {
     "approved_by": "User",
+    "approved_at": "2026-12-03",
+    "evidence": "The user reported Hub sign-in fails when the publishing service is stopped and explicitly requested Hub-owned sign-in and a reader-only Hub layout.",
+    "instruction": "Make local test sign-in work from the Hub with companion services off. Keep all app cards for the developer and show the reader only Slipstream and Publishing Portal.",
+    "codex_frontend_implementation_authorized": true
+  },
+  "publishing_portal_platform_authorization": {
+    "approved_by": "User",
     "approved_at": "2026-12-02",
     "evidence": "The user rejected standalone Portal verification and explicitly directed implementation of Hub sign-in across applications, Portal launch from the Hub, and publishing from Devstream and Slipstream. The user authorized separate agents as needed.",
     "instruction": "Deliver an integrated local platform flow using the developer and reader test accounts. Preserve the future real identity provider boundary and verify the actual app-to-app journey.",
     "codex_frontend_implementation_authorized": true
+  },
+  "hub_identity_verification": {
+    "verified_at": "2026-12-03",
+    "outcome": "With only the Hub running, both roles signed in, reloaded and signed out in Chrome. The reader saw two app cards and a Devstream bookmark returned to the Hub. The full local browser test verified the same Hub session across publishing and reading.",
+    "browser_acceptance_owner": "User"
   },
   "publishing_portal_standalone_verification_authorization": {
     "approved_by": "User",
@@ -650,6 +666,10 @@
     "acceptance": "Accepted by the user in chat on 2026-11-22."
   },
   "allowed_paths": [
+    "backend/datastream_accounts.py",
+    "frontend/frontend/src/hubIdentity.cjs",
+    "frontend/frontend/src/components/layout/PlatformHub.css",
+    "publishing_portal/test/hub-browser.mjs",
     "README.md",
     "backend/datastream_local.py",
     "tests/run_datastream_platform_browser.py",

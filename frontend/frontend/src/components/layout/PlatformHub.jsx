@@ -80,6 +80,7 @@ function readFallbackTheme() {
 export default function PlatformHub({ links = {}, headingRef }) {
   const themeContext = useContext(ThemeContext);
   const account = useDatastreamAccount();
+  const reader = account?.session?.can_publish === false;
   const [fallbackTheme, setFallbackTheme] = useState(readFallbackTheme);
   const [palette, setPalette] = useState(readStoredPalette);
   const [activeVisualId, setActiveVisualId] = useState(PLATFORM_VISUALS[0].id);
@@ -165,13 +166,16 @@ export default function PlatformHub({ links = {}, headingRef }) {
   const activeVisual = PLATFORM_VISUALS.find(item => item.id === activeVisualId) || PLATFORM_VISUALS[0];
   const activeTopic = CONTEXT_TOPICS.find(item => item.id === activeTopicId) || CONTEXT_TOPICS[0];
   const activeGuide = GUIDANCE_PLAYBOOKS.find(item => item.id === activeGuideId) || GUIDANCE_PLAYBOOKS[0];
-  const featuredApp = PLATFORM_APPLICATIONS.find(item => item.featured);
-  const companionApps = PLATFORM_APPLICATIONS.filter(item => !item.featured);
+  const featuredApp = !reader && PLATFORM_APPLICATIONS.find(item => item.featured);
+  const companionApps = PLATFORM_APPLICATIONS.filter(item => reader
+    ? ['slipstream', 'publishing-portal'].includes(item.id)
+    : !item.featured);
   const devstreamLink = links.devstream;
 
   return (
     <main
       className="platform-hub"
+      data-reader={reader ? '' : undefined}
       data-hub-palette={palette}
       aria-labelledby="platform-hub-title"
     >
@@ -305,17 +309,16 @@ export default function PlatformHub({ links = {}, headingRef }) {
         {/* Left Main Stage (~62%): Open Hero, Applications, and Borderless Knowledge Band */}
         <div className="platform-hub__stage">
           <section className="platform-hub__hero" aria-label="Platform introduction">
-            <span className="platform-hub__kicker">
+            {!reader && <span className="platform-hub__kicker">
               <span className="platform-hub__kicker-dot" aria-hidden="true" />
               Unified Analytics &amp; Evidence Environment
-            </span>
+            </span>}
             <h1 id="platform-hub-title" ref={headingRef} tabIndex={-1}>
               Datastream
             </h1>
             <p className="platform-hub__lead">
-              Prepare raw data, build governed models, explore with BI-first AI Chat, and benchmark
-              local ML workflows in Devstream—designed to scale across document evidence and
-              published reporting.
+              {reader ? 'Open documents in Slipstream or read the reports shared with you in Publishing Portal.'
+                : 'Prepare raw data, build governed models, explore with BI-first AI Chat, and benchmark local ML workflows in Devstream—designed to scale across document evidence and published reporting.'}
             </p>
           </section>
 
@@ -400,7 +403,7 @@ export default function PlatformHub({ links = {}, headingRef }) {
           </section>
 
           {/* Open, Borderless Knowledge & Roadmap Band */}
-          <section className="platform-hub__knowledge" aria-label="Context, guidance, and roadmap">
+          {!reader && <section className="platform-hub__knowledge" aria-label="Context, guidance, and roadmap">
             <div className="platform-hub__knowledge-bar">
               <div className="platform-hub__tabs" role="tablist" aria-label="Platform information views">
                 {DOCK_TABS.map((tab, index) => {
@@ -576,11 +579,11 @@ export default function PlatformHub({ links = {}, headingRef }) {
                 </div>
               </div>
             )}
-          </section>
+          </section>}
         </div>
 
         {/* Right Full-Height Editorial Visual Showcase Rail (~38%) */}
-        <aside className="platform-hub__showcase" aria-label="Platform visual overview">
+        {!reader && <aside className="platform-hub__showcase" aria-label="Platform visual overview">
           <figure className="platform-hub__showcase-figure">
             <div className="platform-hub__showcase-media">
               <img src={activeVisual.src} alt={activeVisual.alt} />
@@ -628,7 +631,7 @@ export default function PlatformHub({ links = {}, headingRef }) {
               </button>
             </figcaption>
           </figure>
-        </aside>
+        </aside>}
       </div>
     </main>
   );

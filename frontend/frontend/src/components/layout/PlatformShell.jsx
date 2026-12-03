@@ -3,7 +3,7 @@ import { HelpOverlayProvider } from '../../context/HelpOverlayContext';
 import { MuiThemeContext } from '../../context/MuiThemeContext';
 import { WarehouseProvider } from '../../context/WarehouseContext';
 import PlatformHub from './PlatformHub';
-import { DatastreamAccountProvider } from './DatastreamAccount';
+import { DatastreamAccountProvider, useDatastreamAccount } from './DatastreamAccount';
 import { DEVSTREAM_WORKSPACE_ID } from './workspacePortal';
 
 const APP_PARAMETER = 'app';
@@ -24,9 +24,19 @@ function platformHref(href, openDevstream) {
 }
 
 export default function PlatformShell({ Workspace }) {
+  const hostname = window.location.hostname;
+  if (!LOCAL_HUB_HOSTS.has(hostname)) return <PlatformRoutes Workspace={Workspace} />;
+  const portalUrl = `http://${hostname}:${process.env.REACT_APP_DATASTREAM_PORTAL_PORT || '5174'}/`;
+  return <DatastreamAccountProvider portalUrl={portalUrl}><PlatformRoutes Workspace={Workspace} /></DatastreamAccountProvider>;
+}
+
+function PlatformRoutes({ Workspace }) {
+  const account = useDatastreamAccount();
   const [href, setHref] = useState(() => window.location.href);
-  const showWorkspace = isDevstream(href);
-  const [hasOpenedWorkspace, setHasOpenedWorkspace] = useState(showWorkspace);
+  const reader = account?.session?.can_publish === false;
+  const checking = account?.status === 'checking';
+  const showWorkspace = isDevstream(href) && !reader && !checking;
+  const [hasOpenedWorkspace, setHasOpenedWorkspace] = useState(() => isDevstream(href));
   const workspaceRef = useRef(null);
   const hubHeadingRef = useRef(null);
   const previousView = useRef(showWorkspace);
@@ -56,6 +66,15 @@ export default function PlatformShell({ Workspace }) {
   }, [showWorkspace]);
 
   useEffect(() => {
+    if (!reader) return;
+    setHasOpenedWorkspace(false);
+    if (!isDevstream(href)) return;
+    const safeHref = platformHref(href, false);
+    window.history.replaceState(null, '', safeHref);
+    setHref(safeHref);
+  }, [href, reader]);
+
+  useEffect(() => {
     if (previousView.current === showWorkspace) return;
     previousView.current = showWorkspace;
 
@@ -82,18 +101,17 @@ export default function PlatformShell({ Workspace }) {
   const devstreamLink = { href: platformHref(href, true), onClick: handleNavigation };
   const links = { devstream: devstreamLink };
   const hostname = new URL(href).hostname;
-  const local = LOCAL_HUB_HOSTS.has(hostname);
-  const portalUrl = local ? `http://${hostname}:${process.env.REACT_APP_DATASTREAM_PORTAL_PORT || '5174'}/` : null;
-  if (portalUrl) links['publishing-portal'] = { href: portalUrl };
-  if (local && process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM === 'true') {
+  if (account?.portalUrl) links['publishing-portal'] = { href: account.portalUrl };
+  if (account && (account.session || process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM === 'true')) {
     links.slipstream = { href: `http://${hostname}:${process.env.REACT_APP_DATASTREAM_SLIPSTREAM_PORT || '5173'}/` };
   }
 
-  const platform = (
+  return (
     <MuiThemeContext workspaceVisible={showWorkspace}>
-      {!showWorkspace && <PlatformHub links={links} headingRef={hubHeadingRef} />}
+      {checking && <main aria-busy="true"><p role="status">Checking Datastream sign-in…</p></main>}
+      {!checking && !showWorkspace && <PlatformHub links={links} headingRef={hubHeadingRef} />}
       {/* Keep open tools and working data mounted across trips to the hub. */}
-      {hasOpenedWorkspace && (
+      {!checking && !reader && hasOpenedWorkspace && (
         <div id={DEVSTREAM_WORKSPACE_ID} ref={workspaceRef} hidden={!showWorkspace}>
           <WarehouseProvider>
             <HelpOverlayProvider>
@@ -104,5 +122,4 @@ export default function PlatformShell({ Workspace }) {
       )}
     </MuiThemeContext>
   );
-  return local ? <DatastreamAccountProvider portalUrl={portalUrl}>{platform}</DatastreamAccountProvider> : platform;
 }

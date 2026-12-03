@@ -586,6 +586,11 @@
   gap: 16px;
 }
 
+.platform-hub[data-reader] .platform-hub__canvas { display: block; }
+.platform-hub[data-reader] .platform-hub__stage { max-width: 960px; margin-inline: auto; }
+.platform-hub[data-reader] .platform-hub__companions { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.platform-hub[data-reader] .platform-hub__companion { padding: clamp(16px, 3vw, 28px); }
+
 .platform-hub__companion {
   display: flex;
   flex-direction: column;

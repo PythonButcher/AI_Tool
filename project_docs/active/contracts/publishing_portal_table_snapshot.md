@@ -30,7 +30,7 @@ Run `python -m pytest -q tests/test_devstream_portal_integration.py` to verify t
 
 The `/api/publishing/v1/test-session` route is registered when private settings include `test_accounts`. The service accepts test login only over loopback. Browser apps must proxy `/api/publishing/v1` on their own loopback origin to the same publishing service. The service uses an HttpOnly, SameSite=Strict cookie scoped to `/api/publishing/v1`. Sessions last up to four hours and resolve the current account on every request. Keep the CSRF token returned by the API in memory and send it as `X-Datastream-CSRF` on authenticated writes. Use separate browser profiles for the two accounts.
 
-The Hub, Devstream, Slipstream and Portal use the same loopback hostname in one browser profile. The Hub and Devstream share a shell. Slipstream and Portal forward the publishing API to the same local service through their own frontend proxies. The test cookie works across these local ports. The launch links carry neither credentials nor report contents.
+The Hub handles the test-session route itself using the same private settings and cookie format as the publishing service. Sign-in, account refresh and sign-out on the Hub work without the publishing service or the companion apps. The publisher sees all app cards, and the reader sees Slipstream and Publishing Portal. A request to open Devstream through the local Hub returns the reader to their Hub. The Hub, Slipstream and the Portal use the same loopback hostname for the shared cookie. The launch links carry neither credentials nor report contents.
 
 | Method | Request and result |
 | --- | --- |

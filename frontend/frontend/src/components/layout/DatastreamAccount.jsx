@@ -3,7 +3,7 @@ import { FaUserCircle } from 'react-icons/fa';
 import './DatastreamAccount.css';
 
 const SESSION_URL = '/api/publishing/v1/test-session';
-const UNAVAILABLE = 'The Datastream publishing service is unavailable. Start Datastream locally and try again.';
+const UNAVAILABLE = 'The Hub could not load local Datastream accounts. Try again.';
 const AccountContext = createContext(null);
 
 export function useDatastreamAccount() {
@@ -39,8 +39,7 @@ export function DatastreamAccountProvider({ portalUrl, children }) {
       } else if (response.status === 403 && body?.code === 'csrf_required') {
         setAccount(previous => ({ ...previous, error: 'Refresh your account before signing out again.' }));
       } else {
-        const error = response.status === 404 ? 'Datastream test sign-in is disabled on this service.' : UNAVAILABLE;
-        setAccount(previous => ({ ...previous, status: 'unavailable', error }));
+        setAccount(previous => ({ ...previous, status: 'unavailable', error: body?.error || UNAVAILABLE }));
       }
     } catch {
       if (!controller.signal.aborted) setAccount(previous => ({ ...previous, status: 'unavailable', error: UNAVAILABLE }));

@@ -1,23 +1,23 @@
 # Project Execution Status
 
-## Current Gate: Local Datastream publishing decision
+## Current Gate: Hub-owned sign-in and reader app access
 
-- **Current Gate**: Local Datastream publishing decision
+- **Current Gate**: Hub-owned sign-in and reader app access
 - **Roadmap Phase**: Phase 2
 - **Phase State**: `AWAITING USER ACCEPTANCE`
-- **What This State Means**: Engineering verified Hub sign-in and native table publishing from Devstream and Slipstream into the private Portal Library.
-- **Current Milestone**: Local platform sign-in and selected table publishing
+- **What This State Means**: Engineering verified Hub-owned sign-in and role-specific app cards. The user owns the browser decision in chat.
+- **Current Milestone**: Hub account and reader layout decision
 - **Automatic Continuation**: `WAIT_FOR_USER`
 - **Current Owner**: User
 - **Backend Readiness**: `backend_contract_ready`
 - **Frontend Readiness**: `not_applicable`
-- **Next Action**: The user gives their browser decision in chat.
-- **Required Action**: Keep Contextstream integration scoped to a dedicated test workspace with explicit workspace roles before giving either account access.
+- **Next Action**: The user makes the browser decision in chat.
+- **Required Action**: Await user direction for further work.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
 - **Roadmap**: `project_docs/active/future/codex/datastream_publishing_portal_standalone_application_build_plan.md` (Section 2)
 - **Active Handoff**: None.
-- **Latest Verification**: `python tests/run_datastream_platform_browser.py` verified real Hub sign-in, native Devstream and Slipstream publishing, reader Library and pinned report access, denial, isolation and shared sign-out. See the [Windows launcher](../../../README.md#run-the-local-datastream-platform-on-windows). Contextstream has a separate authorization model and is outside the verified flow.
+- **Latest Verification**: `python tests/run_datastream_platform_browser.py --hub-only` verified both roles with companion services stopped, including the reader's two app cards and redirect from a Devstream bookmark. The full platform browser check verified the shared session still works across Devstream, Slipstream and Publishing Portal. See the [Windows launcher](../../../README.md#run-the-local-datastream-platform-on-windows).
 
 ## Pending Slipstream Acceptance
 

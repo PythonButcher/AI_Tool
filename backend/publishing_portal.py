@@ -17,9 +17,12 @@ from uuid import uuid4
 
 from flask import Flask, Request, jsonify, request
 import pandas as pd
-from pydantic import Field, StringConstraints, TypeAdapter, ValidationError, model_validator
+from pydantic import Field, StringConstraints, TypeAdapter, ValidationError
 
 from backend.analytics.query import AnalyticsError, execute_query, source_bundle
+from backend.datastream_accounts import (
+    PilotSettings, configure_test_accounts, private_path, provision_test_accounts, read_settings,
+)
 from backend.db.backend_db import get_db_connection
 from backend.repositories.saved_dataset_repository import get_saved_dataset
 from backend.services.saved_datasets import open_dataset
@@ -28,43 +31,14 @@ from publishing_portal.backend.snapshots import (
     ApprovedTable, Column, Fingerprint, Id, Label, PortalError, Principal,
     StrictModel, TableSnapshot, encode_manifest,
 )
-from publishing_portal.backend.test_accounts import credential_proof, register_test_accounts
 
 
-REPOSITORY = Path(__file__).resolve().parents[1]
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}", re.ASCII)
 DATASET_ID = TypeAdapter(Id)
 
 
 class ApprovalError(ValueError):
     pass
-
-
-class Credential(Principal):
-    token_sha256: Fingerprint
-
-    def principal(self) -> Principal:
-        return Principal(tenant_id=self.tenant_id, actor_id=self.actor_id, can_publish=self.can_publish)
-
-
-class TestAccounts(StrictModel):
-    tenant_id: Id
-    session_secret: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{43}$")]
-
-
-class PilotSettings(StrictModel):
-    schema_version: int
-    credentials: Annotated[list[Credential], Field(max_length=1000)]
-    datahub_tenants: dict[Id, Id]
-    test_accounts: TestAccounts | None = None
-
-    @model_validator(mode="after")
-    def check_settings(self):
-        digests = {entry.token_sha256 for entry in self.credentials}
-        subjects = {(entry.tenant_id, entry.actor_id) for entry in self.credentials}
-        if self.schema_version != 1 or len(digests) != len(subjects) or len(digests) != len(self.credentials):
-            raise ValueError("Settings require version 1, unique credentials and unique tenant actors")
-        return self
 
 
 class ProjectedColumn(Column):
@@ -108,16 +82,6 @@ class PublishingRequest(Request):
         if self.endpoint in {"preview_selection", "approve_selection"}:
             return 5 * 1024 * 1024
         return super().max_content_length
-
-
-def private_path(path: Path) -> Path:
-    if not path.is_absolute() or path.resolve().is_relative_to(REPOSITORY):
-        raise ValueError("Use absolute pilot paths outside the repository and web roots")
-    return path.resolve()
-
-
-def read_settings(path: Path) -> PilotSettings:
-    return PilotSettings.model_validate_json(path.read_bytes())
 
 
 def authenticate(request: Request, settings_file: Path) -> Principal | None:
@@ -330,19 +294,7 @@ def create_pilot_app(settings_file: Path, approvals_db: Path, releases_db: Path)
     review_key = (settings.test_accounts.session_secret if settings.test_accounts else token_urlsafe(32)).encode("ascii")
     browser_identity = None
     if settings.test_accounts:
-        test_accounts = settings.test_accounts
-
-        def verify(username: str, proof: str) -> Principal | None:
-            current = read_settings(settings_file)
-            if current.test_accounts != test_accounts or username not in {"dev", "user"}:
-                return None
-            for account in current.credentials:
-                if account.tenant_id == test_accounts.tenant_id and account.actor_id == username:
-                    if compare_digest(proof, credential_proof(test_accounts.session_secret, account.token_sha256)):
-                        return Principal(tenant_id=account.tenant_id, actor_id=username, can_publish=account.can_publish and username == "dev")
-            return None
-
-        browser_identity = register_test_accounts(app, test_accounts.session_secret, verify)
+        browser_identity = configure_test_accounts(app, settings_file, settings.test_accounts)
 
     def publisher() -> Principal:
         principal = resolve_identity(request)
@@ -406,24 +358,6 @@ def create_pilot_app(settings_file: Path, approvals_db: Path, releases_db: Path)
         return jsonify(approval_id=approval_id), 201
 
     return app
-
-
-def provision_test_accounts(settings_file: Path) -> dict[str, str]:
-    passwords = {username: token_urlsafe(32) for username in ("dev", "user")}
-    tenant_id = "datastream-test"
-    settings = PilotSettings(
-        schema_version=1,
-        credentials=[
-            Credential(tenant_id=tenant_id, actor_id=username, can_publish=username == "dev",
-                       token_sha256=sha256(password.encode("ascii")).hexdigest())
-            for username, password in passwords.items()
-        ],
-        datahub_tenants={},
-        test_accounts=TestAccounts(tenant_id=tenant_id, session_secret=token_urlsafe(32)),
-    )
-    with settings_file.open("x", encoding="utf-8") as stream:
-        stream.write(settings.model_dump_json(indent=2))
-    return passwords
 
 
 def main() -> None:

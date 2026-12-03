@@ -37,15 +37,13 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-function renderApp(address = '/?app=devstream') {
+async function renderApp(address = '/?app=devstream') {
   window.history.replaceState(null, '', address);
-  return render(
-    <DataProvider>
-      <WindowProvider>
-        <App />
-      </WindowProvider>
-    </DataProvider>
-  );
+  let view;
+  await act(async () => {
+    view = render(<DataProvider><WindowProvider><App /></WindowProvider></DataProvider>);
+  });
+  return view;
 }
 
 async function traverseBrowser(direction) {
@@ -70,7 +68,7 @@ test.each([
   jest.spyOn(window, 'location', 'get').mockReturnValue(
     new URL(address, `http://${host}:3000`)
   );
-  await act(async () => { renderApp(address); });
+  await renderApp(address);
 
   const slipstream = within(screen.getByRole('article', { name: 'Slipstream' }));
   if (enabled) {
@@ -97,23 +95,52 @@ test.each([
   expect(axios.get).not.toHaveBeenCalled();
 });
 
-test('a Hub test account stays visible when opening Devstream', async () => {
-  global.fetch.mockImplementation(async (_url, options) => options?.method === 'POST'
-    ? { ok: true, status: 200, json: async () => ({ tenant_id: 'datastream-test', actor_id: 'user', can_publish: false, csrf_token: 'test' }) }
-    : { ok: false, status: 401, json: async () => ({ code: 'authentication_required' }) });
-  await act(async () => { renderApp('/'); });
+test('the reader sees only the two permitted apps and a Devstream bookmark returns to the Hub', async () => {
+  let signedIn = false;
+  global.fetch.mockImplementation(async (_url, options) => {
+    if (options?.method === 'POST') signedIn = true;
+    return signedIn
+      ? { ok: true, status: 200, json: async () => ({ tenant_id: 'datastream-test', actor_id: 'user', can_publish: false, csrf_token: 'test' }) }
+      : { ok: false, status: 401, json: async () => ({ code: 'authentication_required' }) };
+  });
+  await renderApp('/');
   fireEvent.click(screen.getByText('Sign in', { selector: 'summary' }));
   fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'user' } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'example-only' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   await screen.findByText('user · Reader', { selector: 'summary' });
+  const apps = within(screen.getByRole('region', { name: 'Platform applications' }));
+  expect(apps.getAllByRole('article')).toHaveLength(2);
+  expect(apps.getByRole('link', { name: 'Open local Slipstream' })).toBeVisible();
+  expect(apps.getByRole('link', { name: 'Open local Publishing Portal' })).toBeVisible();
+  expect(screen.queryByText('Context Ledger')).not.toBeInTheDocument();
+  expect(screen.queryByText('Devstream', { exact: true })).not.toBeInTheDocument();
+  act(() => {
+    window.history.pushState(null, '', '/?app=devstream');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  expect(window.location.search).toBe('');
+  expect(screen.queryByRole('banner', { name: 'Devstream' })).not.toBeInTheDocument();
+});
+
+test('a developer account retains all app cards and stays signed in when opening Devstream', async () => {
+  global.fetch.mockImplementation(async (_url, options) => options?.method === 'POST'
+    ? { ok: true, status: 200, json: async () => ({ tenant_id: 'datastream-test', actor_id: 'dev', can_publish: true, csrf_token: 'test' }) }
+    : { ok: false, status: 401, json: async () => ({ code: 'authentication_required' }) });
+  await renderApp('/');
+  fireEvent.click(screen.getByText('Sign in', { selector: 'summary' }));
+  fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'dev' } });
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'example-only' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await screen.findByText('dev · Publisher', { selector: 'summary' });
+  expect(within(screen.getByRole('region', { name: 'Platform applications' })).getAllByRole('article')).toHaveLength(4);
   fireEvent.click(screen.getByRole('link', { name: 'Open Devstream' }));
-  expect(screen.getByText('user · Reader', { selector: 'summary' })).toBeVisible();
+  expect(screen.getByText('dev · Publisher', { selector: 'summary' })).toBeVisible();
   expect(global.fetch).toHaveBeenCalledWith('/api/publishing/v1/test-session', expect.objectContaining({ method: 'POST' }));
 });
 
 test('the default hub opens Devstream with the keyboard and preserves its destination across navigation', async () => {
-  renderApp('/?source=example#notes');
+  await renderApp('/?source=example#notes');
 
   const launch = screen.getByRole('link', { name: 'Open Devstream' });
   expect(screen.getByRole('heading', { name: 'Datastream' })).toBeVisible();
@@ -152,8 +179,8 @@ test('the default hub opens Devstream with the keyboard and preserves its destin
   expect(navigation.getByRole('button', { name: 'Data Tools' })).toHaveAttribute('aria-current', 'page');
 });
 
-test('legacy workspace bookmarks open Devstream and the hub provides the current launch address', () => {
-  renderApp('/?app=datastream&source=example#notes');
+test('legacy workspace bookmarks open Devstream and the hub provides the current launch address', async () => {
+  await renderApp('/?app=datastream&source=example#notes');
 
   expect(screen.getByRole('banner', { name: 'Devstream' })).toBeVisible();
   expect(document.title).toBe('Devstream | Datastream');
@@ -166,8 +193,8 @@ test('legacy workspace bookmarks open Devstream and the hub provides the current
   );
 });
 
-test('the hub does not handle keyboard shortcuts from retained Analytics', () => {
-  renderApp();
+test('the hub does not handle keyboard shortcuts from retained Analytics', async () => {
+  await renderApp();
   fireEvent.click(screen.getByRole('button', { name: 'Analytics', exact: true }));
   const analytics = screen.getByRole('region', { name: 'Analytics workspace' });
   expect(fireEvent.keyDown(analytics, { key: 'z', ctrlKey: true })).toBe(false);
@@ -186,7 +213,7 @@ test('a workspace dialog stays off the hub and keeps its unsaved draft on browse
     workspace: { workspace_id: 'orders-workspace', primary_source_id: 'orders-source', version: 1, sources: [{ source_id: 'orders-source' }] },
     analysis_context: { workspace_id: 'orders-workspace' },
   } });
-  const { container } = renderApp('/');
+  const { container } = await renderApp('/');
   fireEvent.click(screen.getByRole('link', { name: 'Open Devstream' }));
   fireEvent.click(within(screen.getByRole('banner', { name: 'Devstream' })).getByRole('button', { name: 'Upload data' }));
   const file = new File(['Customer\ncustomer-42\n'], 'orders.csv', { type: 'text/csv' });
@@ -212,7 +239,7 @@ test('a workspace dialog stays off the hub and keeps its unsaved draft on browse
 
 test('opens file import and Data Hub from an empty Workspace', async () => {
   axios.get.mockResolvedValue({ data: { datasets: [] } });
-  renderApp();
+  await renderApp();
 
   const canvas = within(screen.getByRole('main'));
   fireEvent.click(canvas.getByRole('button', { name: 'Upload data' }));
@@ -243,7 +270,7 @@ test('an upload attaches its dataset and enables Data Preview', async () => {
     workspace: { workspace_id: 'orders-workspace', sources: [] },
     analysis_context: { workspace_id: 'orders-workspace' },
   } });
-  const { container } = renderApp();
+  const { container } = await renderApp();
   const banner = within(screen.getByRole('banner', { name: 'Devstream' }));
   fireEvent.click(banner.getByRole('button', { name: 'Upload data' }));
   expect(banner.getByRole('button', { name: 'Data Preview' })).toBeDisabled();
@@ -289,7 +316,7 @@ test('upload and Refine stay out of Data Hub until Save Dataset, then the full e
     if (url.endsWith('/saved-orders/open')) return { data: { dataset: entry, ...refined } };
     throw new Error(url);
   });
-  const { container, unmount } = renderApp();
+  const { container, unmount } = await renderApp();
   const banner = within(screen.getByRole('banner', { name: 'Devstream' }));
   const navigation = within(screen.getByRole('navigation', { name: 'Main navigation' }));
   fireEvent.click(navigation.getByRole('button', { name: 'Data Hub' }));
@@ -349,7 +376,7 @@ test('upload and Refine stay out of Data Hub until Save Dataset, then the full e
   }), expect.any(Object));
 
   unmount();
-  renderApp();
+  await renderApp();
   const reopenedBanner = within(screen.getByRole('banner', { name: 'Devstream' }));
   fireEvent.click(reopenedBanner.getByRole('button', { name: 'Data Hub' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Open dataset' }));
@@ -392,7 +419,7 @@ test('opening a saved model restores full workbench data and offers its exact An
     if (!payload) return { ok: true, json: async () => [previous] };
     return { ok: true, json: async () => ({ fields: [], metrics: [] }) };
   });
-  renderApp();
+  await renderApp();
 
   const banner = within(screen.getByRole('banner', { name: 'Devstream' }));
   const navigation = within(screen.getByRole('navigation', { name: 'Main navigation' }));
@@ -422,8 +449,8 @@ test('opening a saved model restores full workbench data and offers its exact An
   });
 });
 
-test('the header exposes primary destinations and dismisses secondary actions from the keyboard', () => {
-  renderApp();
+test('the header exposes primary destinations and dismisses secondary actions from the keyboard', async () => {
+  await renderApp();
   const banner = within(screen.getByRole('banner', { name: 'Devstream' }));
   const nav = within(banner.getByRole('navigation', { name: 'Main navigation' }));
   expect(nav.getByRole('button', { name: 'Workspace' })).toHaveAttribute('aria-current', 'page');
@@ -443,8 +470,8 @@ test('the header exposes primary destinations and dismisses secondary actions fr
   expect(more).toHaveFocus();
 });
 
-test('Data Tools exposes the actual data work and guides an empty workspace to a source', () => {
-  renderApp();
+test('Data Tools exposes the actual data work and guides an empty workspace to a source', async () => {
+  await renderApp();
   const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
   fireEvent.click(screen.getByTitle('Expand Data Pane'));
   expect(screen.getByTitle('Collapse Data Pane')).toBeVisible();
@@ -470,7 +497,7 @@ test('loads API results into the inline grid and discards a connection response 
     }
     return Promise.resolve({ data: {} });
   });
-  renderApp();
+  await renderApp();
   const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
   fireEvent.click(nav.getByRole('button', { name: 'Data Tools' }));
   const connect = url => {
@@ -496,7 +523,7 @@ test('loads API results into the inline grid and discards a connection response 
 test('a completed upload does not replace a connection panel opened while it was pending', async () => {
   let finishUpload;
   axios.post.mockReturnValue(new Promise(resolve => { finishUpload = resolve; }));
-  const { container } = renderApp();
+  const { container } = await renderApp();
   const banner = within(screen.getByRole('banner', { name: 'Devstream' }));
   fireEvent.click(banner.getByRole('button', { name: 'Upload data' }));
   const file = new File(['Customer\ncustomer-43\n'], 'orders.csv', { type: 'text/csv' });
