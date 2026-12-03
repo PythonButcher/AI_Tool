@@ -1,23 +1,23 @@
 # Project Execution Status
 
-## Current Gate: Connect Datastream sign-in and publishing across apps
+## Current Gate: Local Datastream publishing decision
 
-- **Current Gate**: Connect Datastream sign-in and publishing across apps
+- **Current Gate**: Local Datastream publishing decision
 - **Roadmap Phase**: Phase 2
-- **Phase State**: `IN PROGRESS`
-- **What This State Means**: The user reported the Portal service unavailable in their run and directed the platform integration. Codex owns delivery.
-- **Current Milestone**: Step 1: Connect shared sign-in and Portal launch
-- **Automatic Continuation**: `CONTINUE`
-- **Current Owner**: Codex
+- **Phase State**: `AWAITING USER ACCEPTANCE`
+- **What This State Means**: Engineering verified Hub sign-in and native table publishing from Devstream and Slipstream into the private Portal Library.
+- **Current Milestone**: Local platform sign-in and selected table publishing
+- **Automatic Continuation**: `WAIT_FOR_USER`
+- **Current Owner**: User
 - **Backend Readiness**: `backend_contract_ready`
-- **Frontend Readiness**: `backend_contract_ready`
-- **Next Action**: Codex executes `project_docs/active/active_gate/README.md`.
-- **Required Action**: Deliver and test one local Hub sign-in and source-to-reader publishing flow across the runnable applications.
+- **Frontend Readiness**: `not_applicable`
+- **Next Action**: The user gives their browser decision in chat.
+- **Required Action**: Keep Contextstream integration scoped to a dedicated test workspace with explicit workspace roles before giving either account access.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
 - **Roadmap**: `project_docs/active/future/codex/datastream_publishing_portal_standalone_application_build_plan.md` (Section 2)
 - **Active Handoff**: None.
-- **Latest Verification**: Real Chrome sessions through Vite and Flask verified both accounts, role display, rejection, refresh, sign-out and profile isolation. The live API verified Devstream approval and release, reader publish denial and granted reads. The production build, 12 Portal browser tests, 19 backend tests and repository validators passed. See the [engineering return](../../archive/datastream_test_sign_in_frontend_return_2026_12_02.md).
+- **Latest Verification**: `python tests/run_datastream_platform_browser.py` verified real Hub sign-in, native Devstream and Slipstream publishing, reader Library and pinned report access, denial, isolation and shared sign-out. See the [Windows launcher](../../../README.md#run-the-local-datastream-platform-on-windows). Contextstream has a separate authorization model and is outside the verified flow.
 
 ## Pending Slipstream Acceptance
 
@@ -69,4 +69,4 @@ The [ML Studio contract](../contracts/ml_studio.md) retains capability limitatio
 
 ## Completion Rule
 
-The user owns final browser decisions in chat. Engineering return requires the actual Hub sign-in, app navigation and source-to-reader publishing checks.
+The user owns final browser decisions in chat. Phase 2 continues to track the wider private publishing and reader scope.

@@ -119,6 +119,24 @@ def test_typed_release_survives_app_restart_and_uses_server_approval(portal):
     assert len(calls) == 1
 
 
+def test_library_lists_only_current_releases_granted_to_this_reader(portal):
+    _, app, _, _ = portal
+    client = app().test_client()
+    published = release(client).json
+    library = f"{API}/publications"
+    assert client.get(library).status_code == 401
+    for token in ("publisher", "foreign-reader", "new-reader"):
+        assert client.get(library, headers=auth(token)).json == {"publications": []}
+    item, = client.get(library, headers=auth("reader")).json["publications"]
+    assert item == {**published, "title": "June spend", "scope_label": "Approved June finance records", "as_of": "2026-06-30"}
+
+    updated = release(client, key="new-audience", view_actor_ids=["operations"], **update_command(published))
+    assert updated.status_code == 201
+    assert client.get(library, headers=auth("reader")).json == {"publications": []}
+    item, = client.get(library, headers=auth("new-reader")).json["publications"]
+    assert item["version_id"] == updated.json["version_id"]
+
+
 def test_reader_and_publisher_authorization_fail_closed(portal):
     _, app, approvals, calls = portal
     client = app().test_client()

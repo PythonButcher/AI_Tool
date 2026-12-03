@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import Library, { collectionIcons, libraryHref } from './Library.jsx';
 import Report from './Report.jsx';
+import { PrivateLibrary, PrivatePublication, PublishSnapshot } from './Publications.jsx';
 import { expenseReport, reportPath } from './fixtures.js';
 import { Link, useLocation } from './navigation.jsx';
 import './styles.css';
@@ -84,7 +85,17 @@ function useTestSession() {
     mounted.current = true;
     const active = controllers.current;
     loadSession(false);
-    return () => { mounted.current = false; for (const controller of active) controller.abort(); active.clear(); };
+    const restoreSession = event => { if (event.persisted) loadSession(false); };
+    const refreshVisible = () => { if (document.visibilityState === 'visible') loadSession(false); };
+    window.addEventListener('pageshow', restoreSession);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      window.removeEventListener('pageshow', restoreSession);
+      document.removeEventListener('visibilitychange', refreshVisible);
+      mounted.current = false;
+      for (const controller of active) controller.abort();
+      active.clear();
+    };
   }, [loadSession]);
 
   const signIn = useCallback(async (username, password) => {
@@ -209,13 +220,14 @@ function AccountMenu({ auth, pending, onRefresh, onSignIn, onSignOut }) {
   );
 }
 
-function Sidebar({ activeCollection, isLibrary, onSelect, open }) {
+function Sidebar({ activeCollection, isLibrary, onSelect, open, hubUrl }) {
   return <aside id="workspace-nav" className={'sidebar' + (open ? ' sidebar-open' : '')}>
     <nav aria-label="Workspace navigation">
       <p className="nav-label">Workspace</p>
       <Link className="nav-link" href="/" aria-current={isLibrary && !activeCollection ? 'page' : undefined} onClick={onSelect}>
         <LibraryBig size={18} /> Report library
       </Link>
+      {hubUrl && <a className="nav-link publication-mobile-hub" href={hubUrl}><ArrowLeft size={17} /> Datastream hub</a>}
       <p className="nav-label collection-heading">Collections</p>
       {Object.keys(collectionIcons).map(name =>
         <Link className="nav-link" key={name} href={libraryHref(name)} onClick={onSelect} aria-current={isLibrary && activeCollection === name ? 'page' : undefined}>
@@ -240,16 +252,23 @@ function App() {
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const isLibrary = path === '/';
   const isReport = path === reportPath;
+  const isPrivateReport = /^\/publications\/[a-f0-9]{32}(?:\/versions\/[a-f0-9]{32})?$/.test(path);
+  const isPublish = path === '/publish';
   const requestedCollection = url.searchParams.get('collection');
   const collection = Object.hasOwn(collectionIcons, requestedCollection) ? requestedCollection : '';
   const [theme, setTheme] = useState(document.documentElement.dataset.theme);
   const [menuOpen, setMenuOpen] = useState(false);
   const testSession = useTestSession();
+  const { session, status } = testSession.auth;
+  const search = url.searchParams.get('q') || '';
+  const local = ['127.0.0.1', 'localhost'].includes(url.hostname);
+  const hubUrl = local ? `http://${url.hostname}:${import.meta.env.VITE_DATASTREAM_HUB_PORT || '3000'}/` : null;
   const menuButton = useRef(null);
   const main = useRef(null);
   const lastPage = useRef(path + collection);
   const pageKey = path + collection;
-  const title = isReport ? expenseReport.title : isLibrary ? collection || 'Report library' : 'Unavailable';
+  const title = isReport ? expenseReport.title : isLibrary ? collection || 'Report library'
+    : isPrivateReport ? 'Published report' : isPublish ? 'Publish snapshot' : 'Unavailable';
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -292,6 +311,7 @@ function App() {
       <Link className="brand" href="/" aria-label="Datastream Publishing Portal home"><img src="/stream-mark.png" alt="" />Datastream</Link>
       <span className="brand-divider" /><span className="app-name">Publishing Portal</span>
       <div className="appbar-actions">
+        {hubUrl && <a className="publication-hub" href={hubUrl}>Datastream hub</a>}
         <button className="theme-button" aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'}
           onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
           {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}<span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
@@ -302,14 +322,23 @@ function App() {
       </div>
     </header>
     <div className="workspace">
-      <Sidebar isLibrary={isLibrary} activeCollection={collection} open={menuOpen} onSelect={closeMenu} />
+      <Sidebar isLibrary={isLibrary} activeCollection={collection} open={menuOpen} onSelect={closeMenu} hubUrl={hubUrl} />
       <main id="main" tabIndex="-1" ref={main}>
         <nav aria-label="Breadcrumb" className="breadcrumbs">
           <Home size={14} aria-hidden="true" /><span>Workspace</span><ChevronRight size={13} />
           {isLibrary && !collection ? <span aria-current="page">Library</span> : <><Link href="/">Library</Link><ChevronRight size={13} /><span aria-current="page">{title}</span></>}
         </nav>
-        {isLibrary ? <Library collection={collection} query={url.searchParams.get('q') || ''} />
-          : isReport ? <Report report={expenseReport} params={url.searchParams} /> : <Missing report={path.startsWith('/reports/')} />}
+        {isLibrary && <>
+          <Library collection={collection} query={search} />
+          {session?.can_publish && !collection && <p><Link className="button secondary" href="/publish">Publish a Slipstream CSV</Link></p>}
+          {session && !collection && <PrivateLibrary key={session.actor_id} query={search} />}
+        </>}
+        {isReport && <Report report={expenseReport} params={url.searchParams} />}
+        {isPrivateReport && (session ? <PrivatePublication key={`${session.actor_id}:${path}`} path={path} />
+          : <section className="publication-panel"><h1 tabIndex={-1}>Published report</h1><p>{status === 'checking' ? 'Checking sign-in…' : 'Sign in with an account that has access to this report.'}</p></section>)}
+        {isPublish && (session?.can_publish ? <PublishSnapshot key={session.actor_id} session={session} dataset={url.searchParams.get('dataset')} />
+          : <section className="publication-panel"><h1 tabIndex={-1}>Publish snapshot</h1><p>{status === 'checking' ? 'Checking sign-in…' : 'Sign in as the developer test account to publish.'}</p></section>)}
+        {!isLibrary && !isReport && !isPrivateReport && !isPublish && <Missing report={path.startsWith('/reports/')} />}
       </main>
     </div>
   </>;

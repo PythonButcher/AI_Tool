@@ -3,12 +3,12 @@ import { HelpOverlayProvider } from '../../context/HelpOverlayContext';
 import { MuiThemeContext } from '../../context/MuiThemeContext';
 import { WarehouseProvider } from '../../context/WarehouseContext';
 import PlatformHub from './PlatformHub';
+import { DatastreamAccountProvider } from './DatastreamAccount';
 import { DEVSTREAM_WORKSPACE_ID } from './workspacePortal';
 
 const APP_PARAMETER = 'app';
 const DEVSTREAM_APP = 'devstream';
 const LEGACY_DEVSTREAM_APP = 'datastream';
-const LOCAL_SLIPSTREAM_HREF = 'http://localhost:5173/';
 const LOCAL_HUB_HOSTS = new Set(['localhost', '127.0.0.1']);
 
 function isDevstream(href) {
@@ -81,11 +81,15 @@ export default function PlatformShell({ Workspace }) {
   const hubLink = { href: platformHref(href, false), onClick: handleNavigation };
   const devstreamLink = { href: platformHref(href, true), onClick: handleNavigation };
   const links = { devstream: devstreamLink };
-  if (process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM === 'true' && LOCAL_HUB_HOSTS.has(new URL(href).hostname)) {
-    links.slipstream = { href: LOCAL_SLIPSTREAM_HREF };
+  const hostname = new URL(href).hostname;
+  const local = LOCAL_HUB_HOSTS.has(hostname);
+  const portalUrl = local ? `http://${hostname}:${process.env.REACT_APP_DATASTREAM_PORTAL_PORT || '5174'}/` : null;
+  if (portalUrl) links['publishing-portal'] = { href: portalUrl };
+  if (local && process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM === 'true') {
+    links.slipstream = { href: `http://${hostname}:${process.env.REACT_APP_DATASTREAM_SLIPSTREAM_PORT || '5173'}/` };
   }
 
-  return (
+  const platform = (
     <MuiThemeContext workspaceVisible={showWorkspace}>
       {!showWorkspace && <PlatformHub links={links} headingRef={hubHeadingRef} />}
       {/* Keep open tools and working data mounted across trips to the hub. */}
@@ -100,4 +104,5 @@ export default function PlatformShell({ Workspace }) {
       )}
     </MuiThemeContext>
   );
+  return local ? <DatastreamAccountProvider portalUrl={portalUrl}>{platform}</DatastreamAccountProvider> : platform;
 }

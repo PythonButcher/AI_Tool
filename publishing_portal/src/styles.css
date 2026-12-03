@@ -322,6 +322,29 @@ h1 { font-size: clamp(30px, 3.2vw, 44px); line-height: 1.14; font-weight: 620; l
   .expense-table th, .expense-table td { padding: 8px 3px; }
   .expense-table th:first-child { width: 29%; }
 }
+.publication-hub { color: var(--muted); font-size: .8rem; }
+.publication-mobile-hub { display: none; }
+.publication-panel { margin: 20px 0; padding: clamp(14px, 3vw, 28px); border: 1px solid var(--soft-line); border-radius: 12px; }
+.publication-panel h1, .publication-panel h2 { margin-top: 0; }
+.publication-list { margin: 0; padding: 0; list-style: none; }
+.publication-list li { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 12px 0; border-bottom: 1px solid var(--soft-line); }
+.publication-list li span { color: var(--muted); }
+.publication-form:not([hidden]), .publication-form > label { display: grid; gap: 8px; }
+.publication-form { max-width: 540px; }
+.publication-form input:not([type=checkbox]), .publication-form select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--soft-line); border-radius: 6px; padding: 8px; width: 100%; }
+.publication-form option { color: CanvasText; background: Canvas; }
+.publication-form fieldset { min-width: 0; border: 1px solid var(--soft-line); }
+.publication-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; overflow-wrap: anywhere; }
+.publication-table { overflow: auto; }
+.publication-table table { min-width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.publication-table th, .publication-table td { padding: 8px 12px; border-bottom: 1px solid var(--soft-line); text-align: left; white-space: pre-wrap; }
+.publication-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
+.publication-controls p { margin: 0; }
+@media (max-width: 650px) {
+  .publication-hub { display: none; }
+  .publication-mobile-hub { display: flex; }
+}
+
 @media print {
   @page { size: auto; margin: 16mm; }
   html, body { color-scheme: light; background: #fff; }

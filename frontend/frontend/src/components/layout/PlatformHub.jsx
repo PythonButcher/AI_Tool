@@ -21,6 +21,7 @@ import {
   FaUserCircle,
 } from 'react-icons/fa';
 import { ThemeContext } from '../../context/ThemeContext';
+import DatastreamAccount, { useDatastreamAccount } from './DatastreamAccount';
 import {
   ACCOUNT_PREVIEW,
   CONTEXT_TOPICS,
@@ -78,6 +79,7 @@ function readFallbackTheme() {
 
 export default function PlatformHub({ links = {}, headingRef }) {
   const themeContext = useContext(ThemeContext);
+  const account = useDatastreamAccount();
   const [fallbackTheme, setFallbackTheme] = useState(readFallbackTheme);
   const [palette, setPalette] = useState(readStoredPalette);
   const [activeVisualId, setActiveVisualId] = useState(PLATFORM_VISUALS[0].id);
@@ -224,7 +226,7 @@ export default function PlatformHub({ links = {}, headingRef }) {
             <span>{isDark ? 'Light' : 'Dark'}</span>
           </button>
 
-          <div className="platform-hub__account-wrap">
+          {account ? <DatastreamAccount /> : <div className="platform-hub__account-wrap">
             <button
               ref={accountTriggerRef}
               type="button"
@@ -294,7 +296,7 @@ export default function PlatformHub({ links = {}, headingRef }) {
                 </div>
               </div>
             )}
-          </div>
+          </div>}
         </div>
       </header>
 

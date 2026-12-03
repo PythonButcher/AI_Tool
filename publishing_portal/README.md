@@ -1,8 +1,10 @@
 # Datastream Publishing Portal
 
-The Publishing Portal Library contains one working sample, **Monthly Operating Expenses**, plus two catalog-only placeholders. The sample is available with the Portal alone. Local Datastream test sign-in uses the separate publishing service.
+The Publishing Portal Library shows private reports shared with the signed-in account. The built-in **Monthly Operating Expenses** sample is available with the Portal alone.
 
-## Run locally on Windows
+For Hub sign-in and publishing from Devstream or Slipstream, use the [Datastream Windows launcher](../README.md#run-the-local-datastream-platform-on-windows). It starts the services together. Sign in at the Hub and open the Portal from its app card.
+
+## Run the Portal separately on Windows
 
 Use Node.js 22.12 or newer with npm and a Python environment with the repository's backend dependencies installed from `requirements.txt`. Open two PowerShell terminals in the repository root.
 
@@ -55,4 +57,4 @@ The Library searches report titles, descriptions, collections and frequency. The
 
 The local snapshot in `src/fixtures.js` supplies the report metadata, numeric rows and monthly totals. Dashboard, Table and Print read the selected month from that same snapshot. Print opens the browser's print dialog and uses a paper stylesheet.
 
-Fulfillment Performance and Sales Pipeline Coverage provide searchable catalog metadata only. The local publishing API supports approved private table snapshots. The Portal UI displays the account and its role, and the Library serves the sample catalog. Source-app publishing controls, private report rendering, production sign-in, Hub launch, managed exports, refresh and delivery are outside this setup. The Portal stores the theme preference in the browser and the service manages the test session cookie.
+Fulfillment Performance and Sales Pipeline Coverage provide sample catalog entries. Private table snapshots have direct current and version links. They appear under **Published reports** when the signed-in account has access. A publisher can select columns and an optional exact-match filter for a saved Devstream dataset or open a Slipstream CSV. Production sign-in, scheduled refresh and managed exports remain part of the roadmap.

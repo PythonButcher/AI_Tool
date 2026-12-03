@@ -117,11 +117,33 @@ cd frontend
 npm install
 npm start
 
-### Open Slipstream from the local Datastream hub
+### Run the local Datastream platform on Windows
+
+From the repository root, activate the Python environment with `requirements.txt` installed. Install the frontend dependencies once with `npm.cmd --prefix frontend/frontend ci` and `npm.cmd --prefix publishing_portal ci`.
+
+On the first run, generate the two test passwords and start the platform in the same PowerShell terminal.
+
+```powershell
+python -m backend.datastream_local --init
+```
+
+Save the printed `dev` and `user` passwords privately. The launcher uses the same settings on later runs. Start again with `python -m backend.datastream_local`, without `--init`. Keep the terminal open while you work. Ctrl+C stops its services.
+
+Open [Datastream Hub](http://localhost:3000/) in two separate browser profiles. Select **Sign in** in the Hub and use `dev` in one profile and `user` in the other. Use the Hub links to open Devstream, Slipstream and the Publishing Portal. Keep `localhost` in the address so the apps share the account cookie within each profile.
+
+- In Devstream, choose a saved dataset in **Data Hub** and select **Publish selected dataset**. Pick columns and, if needed, filter the rows. Review the snapshot and select **Approve and publish**.
+- In Slipstream, open the **Data Table**, filter the rows you want and select **Publish selected rows**. Review the snapshot before publishing.
+- In the reader profile, open **Publishing Portal** from the Hub and look under **Published reports**. Sign out from the Hub or Portal to end the shared session for that profile.
+
+The launcher looks for Slipstream at `D:\Tool\gemini`. Use `--slipstream <path>` for another checkout or `--skip-slipstream` to run without it. Slipstream must have its local Python and Node dependencies installed. If an older local server occupies a port, close its terminal or use the matching `--hub-port`, `--portal-port`, `--publishing-port`, `--devstream-port` or `--slipstream-port` option. The launcher reports startup errors in the private `Datastream\PublishingPortal\logs` folder under `%LOCALAPPDATA%`.
+
+With Chrome installed, run `python tests/run_datastream_platform_browser.py` to repeat the browser check with disposable accounts and data.
+
+### Open Slipstream by itself
 
 Run `gemini/Launch-Slipstream-Desktop.cmd` from the Slipstream checkout on the same computer. Set `REACT_APP_ENABLE_LOCAL_SLIPSTREAM=true` before starting or building the Datastream frontend. For local development, you can put that line in `frontend/frontend/.env.development.local` and restart the frontend. Open the Datastream hub on `localhost` or `127.0.0.1` and select **Open local Slipstream**.
 
-Slipstream opens in the current tab. Use **Datastream** in Slipstream's header to return to the hub, or use the browser's Back button. Save any Devstream work you want to reopen before leaving through Slipstream.
+Slipstream opens in the current tab. Use **Datastream** in Slipstream's header to return to the hub, or use the browser's Back button. Save any Devstream work you want to reopen before leaving through Slipstream. Use the platform launcher above when testing shared sign-in and publishing.
 
 To compare a ledger, review the original in Slipstream's Data Table and clear filters before exporting the full CSV. Upload the CSV as working data in Devstream and compare the row count and signed sum with the source. If a transaction needs investigation, copy its ID back into Slipstream's Data Table filter and select the matching row to inspect the source. The CSV is a separate copy of the rows.
 

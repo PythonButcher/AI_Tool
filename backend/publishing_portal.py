@@ -3,6 +3,7 @@
 import argparse
 from contextlib import closing
 import csv
+from decimal import Decimal
 from hashlib import sha256
 from hmac import compare_digest, digest as hmac_digest
 from io import StringIO
@@ -15,9 +16,13 @@ from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from flask import Flask, Request, jsonify, request
-from pydantic import Field, StringConstraints, ValidationError, model_validator
+import pandas as pd
+from pydantic import Field, StringConstraints, TypeAdapter, ValidationError, model_validator
 
-from backend.analytics.query import AnalyticsError, execute_query
+from backend.analytics.query import AnalyticsError, execute_query, source_bundle
+from backend.db.backend_db import get_db_connection
+from backend.repositories.saved_dataset_repository import get_saved_dataset
+from backend.services.saved_datasets import open_dataset
 from publishing_portal.backend.api import create_app
 from publishing_portal.backend.snapshots import (
     ApprovedTable, Column, Fingerprint, Id, Label, PortalError, Principal,
@@ -28,6 +33,7 @@ from publishing_portal.backend.test_accounts import credential_proof, register_t
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}", re.ASCII)
+DATASET_ID = TypeAdapter(Id)
 
 
 class ApprovalError(ValueError):
@@ -130,6 +136,8 @@ def authenticate(request: Request, settings_file: Path) -> Principal | None:
 
 def projected_value(row: dict, column: ProjectedColumn):
     value = row[column.field]
+    if column.type == "decimal" and type(value) in (int, float, Decimal):
+        return format(Decimal(str(value)), "f")
     # Analytics serializes date-typed pandas cells as ISO timestamps.
     if column.type == "date" and isinstance(value, str):
         day, separator, clock = value.partition("T")
@@ -145,9 +153,36 @@ def _may_read_datahub(settings: PilotSettings, tenant_id: str, actor_id: str, da
     return settings.test_accounts is not None and settings.test_accounts.tenant_id == tenant_id and actor_id == "dev"
 
 
+def _authorized_dataset(settings: PilotSettings, tenant_id: str, actor_id: str, dataset_id: str) -> dict | None:
+    with closing(get_db_connection()) as db:
+        named = get_saved_dataset(db, dataset_id)
+    source_ids = named["definition"]["scope"]["source_ids"] if named else [dataset_id]
+    # A grant on a named dataset never bypasses any source's tenant boundary.
+    guarded_ids = set(source_ids) | {dataset_id}
+    if not all(_may_read_datahub(settings, tenant_id, actor_id, value) for value in guarded_ids):
+        raise ApprovalError("Assign the Data Hub dataset and its sources to the publisher's tenant before approval.")
+    return named
+
+
+def _analytics_source(dataset_id: str, named: dict | None) -> dict:
+    if named is None:
+        return {"kind": "datahub", "id": dataset_id}
+    opened = open_dataset(dataset_id, limit=1, expected_revision=named["revision"], include_full=False)
+    return {"kind": "workspace", "analysis_context": opened["analysis_context"]}
+
+
+def _projection_type(dtype) -> str:
+    if pd.api.types.is_bool_dtype(dtype):
+        return "boolean"
+    if pd.api.types.is_integer_dtype(dtype):
+        return "integer"
+    if pd.api.types.is_float_dtype(dtype):
+        return "decimal"
+    return "text"
+
+
 def preview(spec: ApprovalSpec, settings: PilotSettings) -> TableSnapshot:
-    if not _may_read_datahub(settings, spec.tenant_id, spec.publisher_actor_id, spec.dataset_id):
-        raise ApprovalError("Assign the Data Hub dataset to the publisher's tenant before approval.")
+    named = _authorized_dataset(settings, spec.tenant_id, spec.publisher_actor_id, spec.dataset_id)
     if not any(
         credential.tenant_id == spec.tenant_id
         and credential.actor_id == spec.publisher_actor_id
@@ -157,7 +192,7 @@ def preview(spec: ApprovalSpec, settings: PilotSettings) -> TableSnapshot:
         raise ApprovalError("The approval requires a configured publisher in the dataset's tenant.")
     fields = [column.field for column in spec.columns]
     result = execute_query({
-        "source": {"kind": "datahub", "id": spec.dataset_id},
+        "source": _analytics_source(spec.dataset_id, named),
         "query": {"mode": "rows", "columns": fields, "filters": spec.filters, "limit": 10_000},
     })
     if result["truncated"]:
@@ -274,8 +309,11 @@ def create_pilot_app(settings_file: Path, approvals_db: Path, releases_db: Path)
         if approval is None:
             return None
         source = approval.manifest.source
-        if source.kind == "datahub" and not _may_read_datahub(read_settings(settings_file), principal.tenant_id, principal.actor_id, source.id):
-            return None
+        if source.kind == "datahub":
+            try:
+                _authorized_dataset(read_settings(settings_file), principal.tenant_id, principal.actor_id, source.id)
+            except ApprovalError:
+                return None
         return approval.model_dump()
 
     def resolve_identity(request: Request) -> Principal | None:
@@ -306,12 +344,33 @@ def create_pilot_app(settings_file: Path, approvals_db: Path, releases_db: Path)
 
         browser_identity = register_test_accounts(app, test_accounts.session_secret, verify)
 
-    def prepare_selection(model: type[SelectionRequest]):
+    def publisher() -> Principal:
         principal = resolve_identity(request)
         if principal is None:
             raise PortalError(401, "authentication_required", "A verified identity is required.")
         if not principal.can_publish:
             raise PortalError(403, "publish_forbidden", "Publishing permission is required.")
+        return principal
+
+    @app.get("/api/publishing/v1/selections/devstream/<dataset_id>")
+    def devstream_fields(dataset_id: str):
+        principal = publisher()
+        try:
+            dataset_id = DATASET_ID.validate_python(dataset_id)
+            named = _authorized_dataset(read_settings(settings_file), principal.tenant_id, principal.actor_id, dataset_id)
+            bundle = source_bundle({"source": _analytics_source(dataset_id, named)})
+        except (ValueError, OSError) as exc:
+            raise PortalError(404, "selection_unavailable", "The selected dataset is unavailable.") from exc
+        fields = [
+            {"name": name, "type": _projection_type(dtype)}
+            for name, dtype in bundle["dataframe"].dtypes.items()
+            if isinstance(name, str) and name and len(name) <= 160 and name.strip()
+        ]
+        title = named["name"] if named else bundle["dataset_ref"]["dataset_name"]
+        return jsonify(title=title, fields=fields)
+
+    def prepare_selection(model: type[SelectionRequest]):
+        principal = publisher()
         try:
             command = model.model_validate(request.get_json(silent=True))
             selection = command.selection

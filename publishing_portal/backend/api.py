@@ -76,6 +76,10 @@ def create_app(
             raise PortalError(400, "invalid_release", "A valid release command and Idempotency-Key are required.") from exc
         return jsonify(store.release(principal, request_key, command, approved_table)), 201
 
+    @app.get("/api/publishing/v1/publications")
+    def list_publications():
+        return jsonify(publications=store.list_visible(identity()))
+
     @app.get("/api/publishing/v1/publications/<publication_id>")
     @app.get("/api/publishing/v1/publications/<publication_id>/versions/<version_id>")
     def resolve(publication_id: str, version_id: str | None = None):

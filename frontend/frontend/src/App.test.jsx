@@ -20,6 +20,9 @@ beforeEach(() => {
   localStorage.clear();
   jest.resetAllMocks();
   axios.get.mockResolvedValue({ data: { data_info: 'Data overview' } });
+  global.fetch = jest.fn(async (url) => url === '/api/publishing/v1/test-session'
+    ? { ok: false, status: 401, json: async () => ({ code: 'authentication_required' }) }
+    : { ok: false, status: 404, json: async () => ({}) });
   global.ResizeObserver = class {
     observe() {}
     unobserve() {}
@@ -60,21 +63,20 @@ test.each([
   ['localhost', 'false', false],
   ['localhost', 'TRUE', false],
   ['localhost.example.com', 'true', false],
-])('offers the Slipstream launch on %s with flag %s only when eligible', (host, flag, enabled) => {
+])('offers the local platform links on %s with Slipstream flag %s', async (host, flag, enabled) => {
   if (flag === undefined) delete process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM;
   else process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM = flag;
   const address = '/?source=example#notes';
   jest.spyOn(window, 'location', 'get').mockReturnValue(
     new URL(address, `http://${host}:3000`)
   );
-  global.fetch = jest.fn();
-  renderApp(address);
+  await act(async () => { renderApp(address); });
 
   const slipstream = within(screen.getByRole('article', { name: 'Slipstream' }));
   if (enabled) {
     const link = slipstream.getByRole('link', { name: 'Open local Slipstream' });
     expect(slipstream.getByText('Local')).toBeVisible();
-    expect(link).toHaveAttribute('href', 'http://localhost:5173/');
+    expect(link).toHaveAttribute('href', `http://${host}:5173/`);
     expect(link).not.toHaveAttribute('target');
     expect(link).toHaveAttribute('rel', 'noreferrer');
     expect(link).toHaveAccessibleDescription(/Launch-Slipstream-Desktop\.cmd/);
@@ -84,9 +86,30 @@ test.each([
     expect(slipstream.getByText('Planned')).toBeVisible();
     expect(slipstream.queryByRole('link')).not.toBeInTheDocument();
   }
-  expect(screen.getAllByRole('link')).toHaveLength(enabled ? 2 : 1);
-  expect(global.fetch).not.toHaveBeenCalled();
+  const portal = within(screen.getByRole('article', { name: 'Publishing Portal' }));
+  if (host === 'localhost.example.com') {
+    expect(portal.queryByRole('link')).not.toBeInTheDocument();
+    expect(global.fetch).not.toHaveBeenCalled();
+  } else {
+    expect(portal.getByRole('link', { name: 'Open local Publishing Portal' })).toHaveAttribute('href', `http://${host}:5174/`);
+    expect(global.fetch).toHaveBeenCalledWith('/api/publishing/v1/test-session', expect.objectContaining({ method: 'GET' }));
+  }
   expect(axios.get).not.toHaveBeenCalled();
+});
+
+test('a Hub test account stays visible when opening Devstream', async () => {
+  global.fetch.mockImplementation(async (_url, options) => options?.method === 'POST'
+    ? { ok: true, status: 200, json: async () => ({ tenant_id: 'datastream-test', actor_id: 'user', can_publish: false, csrf_token: 'test' }) }
+    : { ok: false, status: 401, json: async () => ({ code: 'authentication_required' }) });
+  await act(async () => { renderApp('/'); });
+  fireEvent.click(screen.getByText('Sign in', { selector: 'summary' }));
+  fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'user' } });
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'example-only' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await screen.findByText('user · Reader', { selector: 'summary' });
+  fireEvent.click(screen.getByRole('link', { name: 'Open Devstream' }));
+  expect(screen.getByText('user · Reader', { selector: 'summary' })).toBeVisible();
+  expect(global.fetch).toHaveBeenCalledWith('/api/publishing/v1/test-session', expect.objectContaining({ method: 'POST' }));
 });
 
 test('the default hub opens Devstream with the keyboard and preserves its destination across navigation', async () => {

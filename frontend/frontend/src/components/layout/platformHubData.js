@@ -77,6 +77,7 @@ export const PLATFORM_APPLICATIONS = [
       'Open published dashboards, Excel-style tables, and print views with versioned links.',
     iconKey: 'publishing-portal',
     featured: false,
+    localLaunch: { startup: 'Start Datastream locally to run the Publishing Portal and shared sign-in service.' },
   },
 ];
 
@@ -198,7 +199,7 @@ export const CONTEXT_TOPICS = [
       'Devstream (available): active studio for tables, semantic models, BI Chat, and local ML.',
       'Slipstream: inspect source documents and export ledger rows for analysis in Devstream. Local launch requires setup.',
       'Context Ledger (planned): governed Blueprints with source receipts.',
-      'Publishing Portal (planned): versioned Dashboard, Table, and Print consumption for business readers.',
+      'Publishing Portal: open private table snapshots released from Devstream or Slipstream.',
     ],
     relatedGuideId: 'first-dataset',
   },
@@ -254,7 +255,7 @@ export const CONTEXT_TOPICS = [
     availableNow: false,
     title: 'Authenticated workspaces and inspectable memory',
     summary:
-      'Local workspace mode requires no sign-in today. Planned Google/SSO identity will anchor private resources and user-controlled AI Chat memory.',
+      'Local Datastream test accounts support publishing and reading reports. Google and organization sign-in remain planned.',
     points: [
       'Google OAuth & organizational SSO scope datasets, models, and chat threads by user and role.',
       'Context Used manifests will show which remembered preferences influenced an AI answer.',
@@ -269,7 +270,7 @@ export const CONTEXT_TOPICS = [
     availableNow: false,
     title: 'Versioned dashboards and Excel-style reports for teams',
     summary:
-      'Planned standalone viewer where business readers open stable links in Dashboard, Table, or Print modes with server-enforced grants.',
+      'Open released table snapshots from the Hub or a direct link. The Portal checks the reader’s access to each report.',
     points: [
       'Interactive Table mode with sticky headers, variance comparisons, subtotals, and saved personal views.',
       'Formatted .xlsx workbook exports preserving column types, filters, and publication release metadata.',

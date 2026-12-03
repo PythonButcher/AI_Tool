@@ -30,6 +30,8 @@ Run `python -m pytest -q tests/test_devstream_portal_integration.py` to verify t
 
 The `/api/publishing/v1/test-session` route is registered when private settings include `test_accounts`. The service accepts test login only over loopback. Browser apps must proxy `/api/publishing/v1` on their own loopback origin to the same publishing service. The service uses an HttpOnly, SameSite=Strict cookie scoped to `/api/publishing/v1`. Sessions last up to four hours and resolve the current account on every request. Keep the CSRF token returned by the API in memory and send it as `X-Datastream-CSRF` on authenticated writes. Use separate browser profiles for the two accounts.
 
+The Hub, Devstream, Slipstream and Portal use the same loopback hostname in one browser profile. The Hub and Devstream share a shell. Slipstream and Portal forward the publishing API to the same local service through their own frontend proxies. The test cookie works across these local ports. The launch links carry neither credentials nor report contents.
+
 | Method | Request and result |
 | --- | --- |
 | `POST` | JSON `{username, password}` and `X-Datastream-Test-Login: 1`. On success `200` with `{tenant_id, actor_id, can_publish, csrf_token}`. `400 invalid_test_login`, `401 invalid_test_credentials` or `403 test_login_forbidden` otherwise. |
@@ -37,6 +39,8 @@ The `/api/publishing/v1/test-session` route is registered when private settings 
 | `DELETE` | Requires `X-Datastream-CSRF`. Returns `204` with an empty body, or `401 authentication_required` or `403 csrf_required`. |
 
 ## Select and approve output
+
+`GET /api/publishing/v1/selections/devstream/{dataset_id}` returns publisher-only `{title, fields: [{name, type}]}` for the chosen Data Hub entry. Named datasets use their saved workspace scope and check the tenant assignments of each included source. Remaining datetime fields are offered as text to preserve their full timestamp.
 
 `POST /api/publishing/v1/selections/preview` takes JSON `{selection}` and returns `200` with `{manifest, reviewed_sha256}`. `POST /api/publishing/v1/selections/approve` takes `{selection, reviewed_sha256}` and returns `201` with `{approval_id}`. The verified publisher supplies identity. The server rebuilds the preview on approval and verifies that the exact selection and rows match before saving the snapshot. Release it using the release API and `view_actor_ids: ["user"]` for the test reader. Review the audience before releasing.
 
@@ -50,6 +54,7 @@ Selection requests are capped at 5 MiB. The same manifest limits apply to both s
 | Request | Success |
 | --- | --- |
 | `POST /api/publishing/v1/releases` | `201` with release metadata. Requires JSON and `Idempotency-Key`. |
+| `GET /api/publishing/v1/publications` | `200` with `{publications}`. Each entry includes current release metadata, `title`, `scope_label` and `as_of`. Results include only the verified tenant and current View grants. |
 | `GET /api/publishing/v1/publications/{publication_id}` | `200` with the current release metadata and `manifest`. |
 | `GET /api/publishing/v1/publications/{publication_id}/versions/{version_id}` | `200` with the exact version's metadata and `manifest`. |
 
@@ -57,7 +62,7 @@ Release metadata contains `schema_version: 1`, stable `publication_id`, immutabl
 
 The release body contains `approval_id` and `view_actor_ids`. The latter is a nonempty list of up to 100 distinct actor IDs in the publication's tenant. Body size is capped at 16 KiB. IDs and the request key accept 1–128 ASCII letters, digits, underscores, hyphens, colons, at signs, or dots. Omit `publication_id` and `expected_current_version_id` (or set both to null) to create a publication. Supply both to move an owned publication to a new release. The service checks publishing permission, ownership, tenant and expected current version. The server derives ownership from the first publisher. Publishing permission alone never grants View.
 
-A stable read requires the caller's actor ID in the current audience. A pinned read requires the actor ID in both the current and pinned audiences. This makes a removal effective on both URL types and keeps a new audience member from reading a version released to a different audience. The service checks tenant and audience on every read. The URL identifies a version or publication and carries no authority. This API grants access to the table JSON and provides no separate Download, Build, Library, withdrawal, or rollback operation.
+A stable read requires the caller's actor ID in the current audience. A pinned read requires the actor ID in both the current and pinned audiences. This makes a removal effective on both URL types and keeps a new audience member from reading a version released to a different audience. The service checks tenant and audience on every read. The URL identifies a version or publication and carries no authority. Library and table views use this same grant. Download, Build, withdrawal and rollback are outside this contract.
 
 ## Manifest
 

@@ -3,6 +3,7 @@ import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/
 import axios from 'axios';
 import { FaArrowRight, FaDatabase, FaSearch } from 'react-icons/fa';
 import { WarehouseContext } from '../../context/WarehouseContext';
+import { useDatastreamAccount } from '../../components/layout/DatastreamAccount';
 import './DataHubWindow.css';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
@@ -33,8 +34,12 @@ function errorMessage(error, fallback) {
 }
 
 function DatasetDetails({ source, onModelDataset }) {
+  const account = useDatastreamAccount();
   const sourceHeading = useRef(null);
   const sourceId = source?.dataset_id;
+  const publishUrl = sourceId && account?.portalUrl && account.status === 'ready' && account.session?.can_publish
+    ? new URL(`publish?${new URLSearchParams({ dataset: sourceId })}`, account.portalUrl).href
+    : null;
   useEffect(() => {
     if (sourceId) sourceHeading.current?.focus();
   }, [sourceId]);
@@ -68,6 +73,11 @@ function DatasetDetails({ source, onModelDataset }) {
               <button type="button" className="datahub-open" onClick={() => onModelDataset(source)}>
                 Open in Semantic Model Builder <FaArrowRight aria-hidden="true" />
               </button>
+            </div>
+          )}
+          {publishUrl && (
+            <div className="datahub-readiness">
+              <a className="datahub-open" href={publishUrl}>Publish selected dataset <FaArrowRight aria-hidden="true" /></a>
             </div>
           )}
         </>

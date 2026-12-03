@@ -288,6 +288,25 @@ class SnapshotStore:
             db.execute("UPDATE publications SET current_version_id = ? WHERE publication_id = ?", (version_id, publication_id))
             return _metadata(db.execute("SELECT * FROM releases WHERE version_id = ?", (version_id,)).fetchone())
 
+    def list_visible(self, principal: Principal) -> list[dict]:
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                """SELECT r.*, json_extract(CAST(s.manifest AS TEXT), '$.title') AS title,
+                          json_extract(CAST(s.manifest AS TEXT), '$.scope_label') AS scope_label,
+                          json_extract(CAST(s.manifest AS TEXT), '$.as_of') AS as_of
+                   FROM publications p
+                   JOIN releases r ON r.version_id = p.current_version_id
+                   JOIN view_grants g ON g.version_id = r.version_id AND g.actor_id = ?
+                   JOIN snapshot_content s ON s.version_id = r.version_id
+                   WHERE p.tenant_id = ?
+                   ORDER BY r.released_at DESC, r.publication_id""",
+                (principal.actor_id, principal.tenant_id),
+            ).fetchall()
+        return [
+            {**_metadata(row), **{field: row[field] for field in ('title', 'scope_label', 'as_of')}}
+            for row in rows
+        ]
+
     def resolve(self, principal: Principal, publication_id: str, version_id: str | None = None) -> dict:
         # A pinned reader must hold both the selected and current release's View grant.
         with closing(self._connect()) as db:
