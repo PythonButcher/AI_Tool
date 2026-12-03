@@ -1,9 +1,27 @@
 {
   "schema_version": 1,
   "authorized_work": {
-    "name": "Build the standalone Publishing Portal shell",
+    "name": "Verify local Datastream test-account sign-in in the Publishing Portal",
     "allowed_paths": [
-      "publishing_portal/**",
+      "backend/publishing_portal.py",
+      "tests/test_devstream_portal_integration.py",
+      "publishing_portal/backend/api.py",
+      "publishing_portal/backend/test_accounts.py",
+      "publishing_portal/backend/snapshots.py",
+      "tests/test_publishing_portal_snapshots.py",
+      "project_docs/active/contracts/publishing_portal_table_snapshot.md",
+      "publishing_portal/src/main.jsx",
+      "publishing_portal/src/styles.css",
+      "publishing_portal/vite.config.js",
+      "publishing_portal/test/portal.test.mjs",
+      "publishing_portal/README.md",
+      "project_docs/archive/datastream_test_sign_in_frontend_return_2026_12_02.md",
+      ".codex/hooks/harness_validation.py",
+      ".codex/hooks/tests/test_harness_enforcement.py",
+      ".agents/skills/auto-handoff-execution/SKILL.md",
+      ".gemini/skills/status-tracker-skill/SKILL.md",
+      "project_docs/active/agent_harness/templates/ANTIGRAVITY_FRONTEND_HANDOFF_TEMPLATE.md",
+      "project_docs/active/ai_hand_off/README.md",
       "project_docs/active/active_gate/README.md",
       "project_docs/active/status/project_execution_status.md",
       "project_docs/active/status/phase_authorization.json"
@@ -11,12 +29,50 @@
   },
   "authorization_state": "AUTHORIZED",
   "lifecycle_state": "AWAITING USER ACCEPTANCE",
+  "antigravity_harness_refinement_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-12-02",
+    "evidence": "Direct user authorization in chat to update Antigravity-facing handoff and harness rules for more robust components and better frontend performance without affecting Codex workflows.",
+    "instruction": "Update Antigravity handoff validation, template, and execution skills to remove artificial component/CSS/test bottlenecks and require live visual and environment awareness while preserving Codex governance."
+  },
   "user_implementation_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-12-02",
+    "evidence": "The user assigned this chat the Portal test sign-in repair and explicitly authorized Codex to own and edit the frontend for this bounded assignment.",
+    "instruction": "Review the returned Portal changes, repair verified defects, test both generated accounts through the local backend and Portal, document Windows setup, and return to the user for the browser decision.",
+    "codex_frontend_implementation_authorized": true
+  },
+  "publishing_portal_test_accounts_initial_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-12-02",
+    "evidence": "The user directed Codex to create developer and user test accounts for Datastream, support publishing selections from either Devstream or Slipstream, keep future real sign-in as planned, and get started.",
+    "instruction": "Implement local test identity and selected-output publishing from both source apps. Preserve the real identity provider boundary. Coordinate browser wiring under the frontend ownership rule.",
+    "codex_frontend_implementation_authorized": false
+  },
+  "publishing_portal_snapshot_implementation_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-12-02",
+    "evidence": "The user asked to start the next Publishing Portal chunk in this Codex chat while evaluating the reader shell.",
+    "instruction": "Implement and verify the first Section 2 private table-snapshot backend and contract. Stop at the backend review boundary.",
+    "codex_frontend_implementation_authorized": false
+  },
+  "publishing_portal_section_1_checkpoint": {
+    "lifecycle_state": "COMPLETE",
+    "closed_by": "User",
+    "closed_at": "2026-12-02",
+    "closeout_decision": "The user directed closure of Section 1. Any UI changes will be scoped as separate work if requested.",
+    "verification": "The production build and six Chrome tests passed. Both themes fit at 1440, 390 and 320 pixels. June reconciled to $128,450 actual and $132,000 budget across Dashboard, Table and Print.",
+    "gate_at_commit": "3606eed51adfb5d7abeba23fc79fb2070678ada8",
     "approved_by": "User",
     "approved_at": "2026-11-30",
     "evidence": "The user explicitly authorized Codex Astra to implement the frontend for Section 1 of the Publishing Portal plan.",
     "instruction": "Build and verify the standalone fixture shell, preserve the existing Slipstream acceptance checkpoint and stop for browser review after Section 1.",
     "codex_frontend_implementation_authorized": true
+  },
+  "publishing_portal_section_2_backend_review": {
+    "result": "The local pilot used real Devstream Data Hub and Analytics code, immutable operator approvals and separate publisher and reader credentials over loopback HTTP.",
+    "handoff_gate": "Connect Datastream test sign-in in the Publishing Portal",
+    "handoff_owner": "Antigravity"
   },
   "slipstream_work_checkpoint": {
     "lifecycle_state": "AWAITING USER ACCEPTANCE",
@@ -393,7 +449,7 @@
     "scope": "Codex may redesign the AI Chat window hierarchy, header, conversation, composer, results panel and responsive styling while retaining implemented BI and dashboard behavior.",
     "codex_frontend_implementation_authorized": true
   },
-  "diff_baseline": "57ab3ed0df8a114e6f5cef0df5352fbc1de04f58",
+  "diff_baseline": "3606eed51adfb5d7abeba23fc79fb2070678ada8",
   "authority_kind": "user_implementation",
   "ai_chat_improvement_authorization": {
     "approved_by": "User",
@@ -566,7 +622,25 @@
     "acceptance": "Accepted by the user in chat on 2026-11-22."
   },
   "allowed_paths": [
-    "publishing_portal/**",
+    "backend/publishing_portal.py",
+    "tests/test_devstream_portal_integration.py",
+    "publishing_portal/backend/api.py",
+    "publishing_portal/backend/test_accounts.py",
+    "publishing_portal/backend/snapshots.py",
+    "tests/test_publishing_portal_snapshots.py",
+    "project_docs/active/contracts/publishing_portal_table_snapshot.md",
+    "publishing_portal/src/main.jsx",
+    "publishing_portal/src/styles.css",
+    "publishing_portal/vite.config.js",
+    "publishing_portal/test/portal.test.mjs",
+    "publishing_portal/README.md",
+    "project_docs/archive/datastream_test_sign_in_frontend_return_2026_12_02.md",
+    ".codex/hooks/harness_validation.py",
+    ".codex/hooks/tests/test_harness_enforcement.py",
+    ".agents/skills/auto-handoff-execution/SKILL.md",
+    ".gemini/skills/status-tracker-skill/SKILL.md",
+    "project_docs/active/agent_harness/templates/ANTIGRAVITY_FRONTEND_HANDOFF_TEMPLATE.md",
+    "project_docs/active/ai_hand_off/README.md",
     "project_docs/active/active_gate/README.md",
     "project_docs/active/status/project_execution_status.md",
     "project_docs/active/status/phase_authorization.json"
@@ -586,5 +660,5 @@
     "project_docs/archive/datastream_hub_platform_entry_accepted_2026_11_25.md"
   ],
   "accepted_change_snapshot": "project_docs/active/status/accepted_change_snapshot.json",
-  "codex_frontend_edits_allowed": false
+  "codex_frontend_edits_allowed": true
 }

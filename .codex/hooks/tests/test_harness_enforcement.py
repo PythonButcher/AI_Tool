@@ -331,6 +331,50 @@ class FrontendHandoffIntegrityTests(unittest.TestCase):
             errors = harness_validation.validate_frontend_handoff_worktree(root, handoff, require_changes=True)
         self.assertTrue(any("exceeding its 40-line budget" in error for error in errors))
 
+    def test_css_and_tests_do_not_consume_implementation_diff_budget(self) -> None:
+        temporary, root, handoff = self._repository()
+        with temporary:
+            test_file = root / "frontend/frontend/src/Feature.test.jsx"
+            test_file.write_text("it('renders', () => {});\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(
+                ["git", "-c", "user.name=Harness", "-c", "user.email=harness@example.test", "commit", "-qm", "add test"],
+                cwd=root,
+                check=True,
+            )
+            with handoff.open("a", encoding="utf-8") as stream:
+                stream.write("- `frontend/frontend/src/Feature.test.jsx`\n")
+            (root / "frontend/frontend/src/Feature.jsx").write_text(
+                "export default function Feature({ pct = '50%' }) {\n"
+                "  return <div className=\"feature\" style={{ '--progress': pct }}>Ready</div>;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (root / "frontend/frontend/src/Feature.css").write_text(
+                "\n".join(f".feature-step-{i} {{ opacity: 1; }}" for i in range(80)) + "\n",
+                encoding="utf-8",
+            )
+            test_file.write_text(
+                "\n".join(f"it('case {i}', () => {{}});" for i in range(80)) + "\n",
+                encoding="utf-8",
+            )
+            errors = harness_validation.validate_frontend_handoff_worktree(root, handoff, require_changes=True)
+        self.assertEqual(errors, [])
+
+    def test_modular_component_targets_up_to_twelve_and_unbounded_budget_pass(self) -> None:
+        temporary, root, handoff = self._repository()
+        with temporary:
+            text = handoff.read_text(encoding="utf-8").replace("**Maximum Diff Lines**: 40", "**Maximum Diff Lines**: none")
+            text = text.replace("**Required Change Coverage**: all target files", "**Required Change Coverage**: only the named required subset")
+            extra_targets = [f"- `frontend/frontend/src/Part{i}.jsx`" for i in range(1, 9)]
+            handoff.write_text(text + "\n" + "\n".join(extra_targets) + "\n", encoding="utf-8")
+            (root / "frontend/frontend/src/Feature.jsx").write_text(
+                "export default function Feature() {\n  return <div className=\"feature\">Updated</div>;\n}\n",
+                encoding="utf-8",
+            )
+            errors = harness_validation.validate_frontend_handoff_worktree(root, handoff, require_changes=True)
+        self.assertEqual(errors, [])
+
 
 class MutationPolicyTests(unittest.TestCase):
     def test_frontend_read_is_allowed(self) -> None:

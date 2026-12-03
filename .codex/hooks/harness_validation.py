@@ -100,7 +100,9 @@ CRITICAL_SOURCE_MIN_LINES = {
     "frontend/frontend/src/components/data_management/AutoMLPanel.jsx": 100,
     "frontend/frontend/src/components/data_management/FileExport.jsx": 20,
 }
-FRONTEND_SOURCE_PREFIX = "frontend/frontend/src/"
+FRONTEND_TARGET_PREFIXES = ("frontend/frontend/src/", "publishing_portal/src/", "publishing_portal/test/")
+FRONTEND_TARGET_FILES = {"publishing_portal/vite.config.js"}
+FRONTEND_PATHSPECS = (*FRONTEND_TARGET_PREFIXES, *sorted(FRONTEND_TARGET_FILES))
 
 
 def _read(root: Path, relative: str) -> str:
@@ -349,11 +351,11 @@ def _git_lines(root: Path, command: list[str]) -> list[str]:
 
 def _handoff_frontend_targets(handoff: Path) -> list[str]:
     text = handoff.read_text(encoding="utf-8", errors="replace")
+    code_spans = (value.replace("\\", "/") for value in re.findall(r"`([^`]+)`", text))
     return sorted(
         {
-            value.replace("\\", "/")
-            for value in re.findall(r"`([^`]+)`", text)
-            if value.replace("\\", "/").startswith(FRONTEND_SOURCE_PREFIX)
+            path for path in code_spans
+            if path.startswith(FRONTEND_TARGET_PREFIXES) or path in FRONTEND_TARGET_FILES
         }
     )
 
@@ -426,7 +428,7 @@ def validate_repair_handoff(text: str) -> list[str]:
 def validate_repair_test(root: Path, text: str) -> list[str]:
     """Require the named regression test to exist before an agent returns a repair."""
     match = re.search(
-        r"^\*\*Regression Test\*\*:\s*`(?P<path>frontend/frontend/src/[^`]+\.test\.[jt]sx?)`\s*—\s*`(?P<name>[^`]+)`",
+        r"^\*\*Regression Test\*\*:\s*`(?P<path>(?:frontend/frontend/src|publishing_portal)/[^`]+\.(?:test|spec)\.[cm]?[jt]sx?)`\s*—\s*`(?P<name>[^`]+)`",
         text,
         flags=re.MULTILINE,
     )
@@ -437,6 +439,32 @@ def validate_repair_test(root: Path, text: str) -> list[str]:
     if not path.is_file() or match.group("name") not in path.read_text(encoding="utf-8", errors="replace"):
         return [f"Named repair regression test is missing from {relative}: {match.group('name')}"]
     return []
+
+
+def _is_budget_exempt_frontend_target(path: str) -> bool:
+    """Exclude stylesheets and test suites so visual polish and test coverage never compete with component logic."""
+    normalized = path.replace("\\", "/")
+    name = Path(normalized).name.casefold()
+    if name.endswith((".css", ".scss")):
+        return True
+    if re.search(r"\.(?:test|spec)\.[cm]?[jt]sx?$", name):
+        return True
+    parts = {part.casefold() for part in normalized.split("/")}
+    return bool(parts.intersection({"test", "tests", "__tests__"}))
+
+
+def _has_forbidden_inline_style(line: str) -> bool:
+    """Allow CSS custom-property bridges (`style={{ '--token': value }}`) while blocking static inline styles."""
+    for match in re.finditer(r"\bstyle\s*=\s*\{\{([^}]*)\}\}", line):
+        body = match.group(1).strip()
+        if not body:
+            return True
+        entries = [entry.strip() for entry in body.split(",") if entry.strip()]
+        for entry in entries:
+            key, sep, _ = entry.partition(":")
+            if not sep or not re.fullmatch(r"['\"]--[A-Za-z0-9_-]+['\"]", key.strip()):
+                return True
+    return bool(re.search(r"\bstyle\s*=\s*\{\{(?![^}]*\}\})", line))
 
 
 def validate_frontend_handoff_worktree(
@@ -456,15 +484,20 @@ def validate_frontend_handoff_worktree(
     targets = _handoff_frontend_targets(handoff)
     if not targets:
         return ["Active frontend handoff must name at least one frontend source target."]
-    if len(targets) > 5:
-        errors.append("Active frontend handoff is too broad; limit frontend source targets to five files.")
+    if len(targets) > 12:
+        errors.append("Active frontend handoff is too broad; limit frontend source targets to twelve files.")
 
-    diff_budget_match = re.search(r"^\*\*Maximum Diff Lines\*\*:\s*(\d+)\s*$", text, flags=re.MULTILINE)
-    diff_budget = int(diff_budget_match.group(1)) if diff_budget_match else None
-    if diff_budget is None:
+    diff_budget_field = re.search(r"^\*\*Maximum Diff Lines\*\*:\s*(\S+)\s*$", text, flags=re.MULTILINE)
+    diff_budget: int | None = None
+    if diff_budget_field is None:
         errors.append("Active frontend handoff must declare a **Maximum Diff Lines** budget.")
-    elif not 25 <= diff_budget <= 1000:
-        errors.append("Active frontend handoff Maximum Diff Lines must be between 25 and 1000.")
+    else:
+        raw_budget = diff_budget_field.group(1).strip("`").casefold()
+        if raw_budget not in {"none", "unbounded"}:
+            if not raw_budget.isdigit() or not 25 <= int(raw_budget) <= 2500:
+                errors.append("Active frontend handoff Maximum Diff Lines must be between 25 and 2500, or 'none'.")
+            else:
+                diff_budget = int(raw_budget)
 
     for relative in targets:
         path = root / relative
@@ -480,12 +513,12 @@ def validate_frontend_handoff_worktree(
             if require_changes or baseline.returncode == 0 or is_empty_file:
                 errors.append(f"Frontend handoff target is missing or empty: {relative}")
             continue
-        if baseline.returncode == 0 and len(baseline.stdout) and path.stat().st_size < len(baseline.stdout) // 2:
+        if baseline.returncode == 0 and len(baseline.stdout) >= 200 and path.stat().st_size < len(baseline.stdout) // 2:
             errors.append(f"Frontend handoff target shrank by more than 50% from HEAD: {relative}")
 
-    changed_frontend = set(_git_lines(root, ["git", "diff", "HEAD", "--name-only", "--", FRONTEND_SOURCE_PREFIX]))
+    changed_frontend = set(_git_lines(root, ["git", "diff", "HEAD", "--name-only", "--", *FRONTEND_PATHSPECS]))
     changed_frontend.update(
-        _git_lines(root, ["git", "ls-files", "--others", "--exclude-standard", "--", FRONTEND_SOURCE_PREFIX])
+        _git_lines(root, ["git", "ls-files", "--others", "--exclude-standard", "--", *FRONTEND_PATHSPECS])
     )
     outside = sorted(changed_frontend.difference(targets))
     if outside:
@@ -498,9 +531,10 @@ def validate_frontend_handoff_worktree(
         if missing:
             errors.append("Required frontend target changes are missing: " + ", ".join(missing))
 
-    if changed_targets and diff_budget is not None:
+    budgeted_targets = [path for path in changed_targets if not _is_budget_exempt_frontend_target(path)]
+    if budgeted_targets and diff_budget is not None:
         numstat = subprocess.run(
-            ["git", "diff", "HEAD", "--numstat", "--", *changed_targets],
+            ["git", "diff", "HEAD", "--numstat", "--", *budgeted_targets],
             cwd=root,
             text=True,
             capture_output=True,
@@ -525,7 +559,7 @@ def validate_frontend_handoff_worktree(
             check=False,
         ).stdout
         if any(
-            line.startswith("+") and not line.startswith("+++") and re.search(r"\bstyle\s*=\s*\{\{", line)
+            line.startswith("+") and not line.startswith("+++") and _has_forbidden_inline_style(line)
             for line in diff.splitlines()
         ):
             errors.append("Active frontend handoff forbids newly added inline style objects; use the target stylesheet.")

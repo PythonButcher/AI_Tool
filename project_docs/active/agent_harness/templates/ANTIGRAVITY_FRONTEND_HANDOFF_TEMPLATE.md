@@ -35,18 +35,20 @@ Remove placeholders and unrelated references before issuing the handoff.
 
 ## Scope And Target Files
 
-This handoff covers `[one view or one to two tightly coupled components]` and one coherent API or state boundary.
+This handoff covers `[one view or cohesive component workflow]` and one coherent API or state boundary. List dedicated subcomponent, hook, and stylesheet files (up to 12 targets) when decomposition improves readability and maintainability rather than forcing everything into a single file.
 
 Target files:
 
 - `[exact React source path]`
+- `[optional extracted subcomponent or hook path]`
+- `[exact paired stylesheet path]`
 - `[exact focused test path]`
 
 **Required Change Coverage**: `[all target files | only the named required subset]`
 
-**Maximum Diff Lines**: `[25-1000, sized to the bounded task]`
+**Maximum Diff Lines**: `[25-2500 or none — counts implementation JS/TS/JSX/TSX only; stylesheets and test files are excluded]`
 
-**Inline Styles**: `[forbidden | allowed only for named dynamic values]`
+**Inline Styles**: `[forbidden (CSS custom-property bridges like '--token' remain permitted) | allowed only for named dynamic values]`
 
 **Async Mutation**: `[yes | no]`
 
@@ -79,6 +81,8 @@ Fixtures must match the proven backend response and TypeScript types exactly.
 
 Provide a compact wireframe or precise layout description for:
 
+- **Visible Placement & Entry Point**: State where the primary feature lives so it is immediately discoverable on the target screen (not buried behind an inconspicuous control unless explicitly intended).
+- **Service-Offline / Unreachable State**: Keep the feature's context and entry point visibly understandable with an explicit retry action when a local backend service is stopped.
 - Loading, including disabled actions or skeleton placement.
 - Empty, including helpful copy and the available action.
 - Error, including safe message placement and retry behavior.

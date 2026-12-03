@@ -1,23 +1,23 @@
 # Project Execution Status
 
-## Current Gate: Build the standalone Publishing Portal shell
+## Current Gate: Local Publishing Portal sign-in decision
 
-- **Current Gate**: Build the standalone Publishing Portal shell
-- **Roadmap Phase**: Phase 1
+- **Current Gate**: Local Publishing Portal sign-in decision
+- **Roadmap Phase**: Phase 2
 - **Phase State**: `AWAITING USER ACCEPTANCE`
-- **What This State Means**: The standalone Section 1 reader shell passed engineering verification. The Library and report use local sample data.
-- **Current Milestone**: Publishing Portal Section 1 reader shell
+- **What This State Means**: The bounded sign-in assignment passed engineering verification. The user owns the browser decision in chat.
+- **Current Milestone**: Local test-account sign-in decision
 - **Automatic Continuation**: `WAIT_FOR_USER`
 - **Current Owner**: User
-- **Backend Readiness**: `backend_not_ready`
+- **Backend Readiness**: `backend_contract_ready`
 - **Frontend Readiness**: `not_applicable`
-- **Next Action**: User returns the Section 1 browser decision in chat.
-- **Required Action**: Browser acceptance belongs to the user. Live Devstream publishing requires separate Section 2 authorization.
+- **Next Action**: The user returns their decision in chat.
+- **Required Action**: Wait for the user before taking on further Portal work.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
-- **Roadmap**: `project_docs/active/future/codex/datastream_publishing_portal_standalone_application_build_plan.md` (Section 1)
+- **Roadmap**: `project_docs/active/future/codex/datastream_publishing_portal_standalone_application_build_plan.md` (Section 2)
 - **Active Handoff**: None.
-- **Latest Verification**: Portal production build and six Chrome tests passed, including Library navigation, direct refresh, missing routes, keyboard modes, storage-denied theme switching, print rendering and report totals. Both themes fit 1440, 390 and 320 pixels. June reconciled to $128,450 actual and $132,000 budget across all three modes. [Local run instructions](../../../publishing_portal/README.md).
+- **Latest Verification**: Real Chrome sessions through Vite and Flask verified both accounts, role display, rejection, refresh, sign-out and profile isolation. The live API verified Devstream approval and release, reader publish denial and granted reads. The production build, 12 Portal browser tests, 19 backend tests and repository validators passed. See the [engineering return](../../archive/datastream_test_sign_in_frontend_return_2026_12_02.md).
 
 ## Pending Slipstream Acceptance
 
@@ -69,4 +69,4 @@ The [ML Studio contract](../contracts/ml_studio.md) retains capability limitatio
 
 ## Completion Rule
 
-The user owns the final browser decision in chat.
+The user owns final browser decisions in chat. This decision covers the local test-account sign-in assignment. The roadmap owns the wider private publishing and reader scope.
