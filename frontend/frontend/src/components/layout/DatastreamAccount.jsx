@@ -82,7 +82,7 @@ export function DatastreamAccountProvider({ portalUrl, children }) {
   );
 }
 
-export default function DatastreamAccount() {
+export default function DatastreamAccount({ inline = false }) {
   const account = useDatastreamAccount();
   const titleId = useId();
   if (!account) return null;
@@ -98,6 +98,28 @@ export default function DatastreamAccount() {
     form.elements.password.value = '';
   }
 
+  const panel = (
+    <section className="datastream-account__panel" aria-labelledby={titleId}>
+      <h2 id={titleId}>{inline ? 'Sign in with your test account' : 'Datastream test account'}</h2>
+      {error && <p role="alert">{error}</p>}
+      {status === 'checking' && <p role="status">Checking sign-in…</p>}
+      {session && <p>Signed in as <strong>{session.actor_id}</strong> · {role}</p>}
+      {session && <button type="button" disabled={pending} onClick={signOut}>Sign out</button>}
+      {(status === 'unavailable' || (error && session)) && (
+        <button type="button" disabled={pending} onClick={refresh}>Refresh account</button>
+      )}
+      {status === 'ready' && !session && (
+        <form className="datastream-account__form" onSubmit={submit} aria-busy={pending}>
+          <label>Username <input name="username" autoComplete="username" required /></label>
+          <label>Password <input name="password" type="password" autoComplete="current-password" required /></label>
+          <button type="submit" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</button>
+        </form>
+      )}
+    </section>
+  );
+
+  if (inline) return <div className="datastream-account datastream-account--inline">{panel}</div>;
+
   return (
     <details className="datastream-account" onKeyDown={event => {
       if (event.key !== 'Escape' || !event.currentTarget.open) return;
@@ -108,23 +130,7 @@ export default function DatastreamAccount() {
         <FaUserCircle aria-hidden="true" />
         {session ? `${session.actor_id} · ${role}` : 'Sign in'}
       </summary>
-      <section className="datastream-account__panel" aria-labelledby={titleId}>
-        <h2 id={titleId}>Datastream test account</h2>
-        {error && <p role="alert">{error}</p>}
-        {status === 'checking' && <p role="status">Checking sign-in…</p>}
-        {session && <p>Signed in as <strong>{session.actor_id}</strong> · {role}</p>}
-        {session && <button type="button" disabled={pending} onClick={signOut}>Sign out</button>}
-        {(status === 'unavailable' || (error && session)) && (
-          <button type="button" disabled={pending} onClick={refresh}>Refresh account</button>
-        )}
-        {status === 'ready' && !session && (
-          <form className="datastream-account__form" onSubmit={submit} aria-busy={pending}>
-            <label>Username <input name="username" autoComplete="username" required /></label>
-            <label>Password <input name="password" type="password" autoComplete="current-password" required /></label>
-            <button type="submit" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</button>
-          </form>
-        )}
-      </section>
+      {panel}
     </details>
   );
 }

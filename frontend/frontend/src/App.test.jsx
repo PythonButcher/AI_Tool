@@ -14,14 +14,22 @@ jest.mock('./features/whiteboard/WhiteBoard', () => () => null);
 jest.mock('./features/data-model/SourceModelCanvas', () => ({ workspaceId }) => workspaceId || null);
 
 const originalFetch = global.fetch;
-const originalSlipstreamFlag = process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM;
+const SESSION_URL = '/api/publishing/v1/test-session';
+const signedOutResponse = { ok: false, status: 401, json: async () => ({ code: 'authentication_required' }) };
+
+function sessionResponse(actor = 'dev') {
+  return {
+    ok: true, status: 200,
+    json: async () => ({ tenant_id: 'datastream-test', actor_id: actor, can_publish: actor === 'dev', csrf_token: 'test' }),
+  };
+}
 
 beforeEach(() => {
   localStorage.clear();
   jest.resetAllMocks();
   axios.get.mockResolvedValue({ data: { data_info: 'Data overview' } });
-  global.fetch = jest.fn(async (url) => url === '/api/publishing/v1/test-session'
-    ? { ok: false, status: 401, json: async () => ({ code: 'authentication_required' }) }
+  global.fetch = jest.fn(async (url) => url === SESSION_URL
+    ? sessionResponse()
     : { ok: false, status: 404, json: async () => ({}) });
   global.ResizeObserver = class {
     observe() {}
@@ -32,8 +40,6 @@ beforeEach(() => {
 
 afterEach(() => {
   global.fetch = originalFetch;
-  if (originalSlipstreamFlag === undefined) delete process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM;
-  else process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM = originalSlipstreamFlag;
   jest.restoreAllMocks();
 });
 
@@ -55,15 +61,10 @@ async function traverseBrowser(direction) {
 }
 
 test.each([
-  ['localhost', 'true', true],
-  ['127.0.0.1', 'true', true],
-  ['localhost', undefined, false],
-  ['localhost', 'false', false],
-  ['localhost', 'TRUE', false],
-  ['localhost.example.com', 'true', false],
-])('offers the local platform links on %s with Slipstream flag %s', async (host, flag, enabled) => {
-  if (flag === undefined) delete process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM;
-  else process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM = flag;
+  ['localhost', true],
+  ['127.0.0.1', true],
+  ['localhost.example.com', false],
+])('offers signed-in local platform links on %s', async (host, enabled) => {
   const address = '/?source=example#notes';
   jest.spyOn(window, 'location', 'get').mockReturnValue(
     new URL(address, `http://${host}:3000`)
@@ -95,20 +96,46 @@ test.each([
   expect(axios.get).not.toHaveBeenCalled();
 });
 
-test('the reader sees only the two permitted apps and a Devstream bookmark returns to the Hub', async () => {
-  let signedIn = false;
-  global.fetch.mockImplementation(async (_url, options) => {
-    if (options?.method === 'POST') signedIn = true;
-    return signedIn
-      ? { ok: true, status: 200, json: async () => ({ tenant_id: 'datastream-test', actor_id: 'user', can_publish: false, csrf_token: 'test' }) }
-      : { ok: false, status: 401, json: async () => ({ code: 'authentication_required' }) };
-  });
-  await renderApp('/');
-  fireEvent.click(screen.getByText('Sign in', { selector: 'summary' }));
-  fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'user' } });
+function submitCredentials(actor) {
+  fireEvent.change(screen.getByLabelText('Username'), { target: { value: actor } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'example-only' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-  await screen.findByText('user · Reader', { selector: 'summary' });
+}
+
+test('waits for the initial session at a Devstream bookmark before showing the signed-out landing', async () => {
+  let resolveSession;
+  global.fetch.mockReturnValue(new Promise(resolve => { resolveSession = resolve; }));
+  await renderApp('/?app=devstream&source=example#notes');
+
+  expect(screen.getByRole('status')).toHaveTextContent('Checking Datastream sign-in');
+  expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Platform applications' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('banner', { name: 'Devstream' })).not.toBeInTheDocument();
+
+  await act(async () => { resolveSession(signedOutResponse); });
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Datastream', level: 1 })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Platform applications' })).not.toBeInTheDocument();
+  expect(window.location.search + window.location.hash).toBe('?source=example#notes');
+});
+
+test('the signed-out landing shows rejected credentials and lets the visitor retry', async () => {
+  global.fetch.mockResolvedValue(signedOutResponse);
+  await renderApp('/');
+  submitCredentials('dev');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The test username or password was rejected.');
+  expect(screen.getByLabelText('Username')).toHaveValue('dev');
+  expect(screen.getByLabelText('Password')).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+});
+
+test('the reader sees only the two permitted apps and a Devstream bookmark returns to the Hub', async () => {
+  global.fetch.mockResolvedValue(sessionResponse('user'));
+  await renderApp('/?app=devstream');
+  expect(window.location.search).toBe('');
+  expect(screen.getByText('user · Reader', { selector: 'summary' })).toBeVisible();
   const apps = within(screen.getByRole('region', { name: 'Platform applications' }));
   expect(apps.getAllByRole('article')).toHaveLength(2);
   expect(apps.getByRole('link', { name: 'Open local Slipstream' })).toBeVisible();
@@ -123,20 +150,35 @@ test('the reader sees only the two permitted apps and a Devstream bookmark retur
   expect(screen.queryByRole('banner', { name: 'Devstream' })).not.toBeInTheDocument();
 });
 
-test('a developer account retains all app cards and stays signed in when opening Devstream', async () => {
-  global.fetch.mockImplementation(async (_url, options) => options?.method === 'POST'
-    ? { ok: true, status: 200, json: async () => ({ tenant_id: 'datastream-test', actor_id: 'dev', can_publish: true, csrf_token: 'test' }) }
-    : { ok: false, status: 401, json: async () => ({ code: 'authentication_required' }) });
+test.each([
+  ['dev', 'Publisher', 4],
+  ['user', 'Reader', 2],
+])('%s signs in from the landing and returns to it after sign-out', async (actor, role, appCount) => {
+  global.fetch.mockImplementation(async (_url, { method }) => {
+    if (method === 'POST') return sessionResponse(actor);
+    if (method === 'DELETE') return { ok: true, status: 204 };
+    return signedOutResponse;
+  });
   await renderApp('/');
-  fireEvent.click(screen.getByText('Sign in', { selector: 'summary' }));
-  fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'dev' } });
-  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'example-only' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-  await screen.findByText('dev · Publisher', { selector: 'summary' });
-  expect(within(screen.getByRole('region', { name: 'Platform applications' })).getAllByRole('article')).toHaveLength(4);
-  fireEvent.click(screen.getByRole('link', { name: 'Open Devstream' }));
-  expect(screen.getByText('dev · Publisher', { selector: 'summary' })).toBeVisible();
-  expect(global.fetch).toHaveBeenCalledWith('/api/publishing/v1/test-session', expect.objectContaining({ method: 'POST' }));
+  submitCredentials(actor);
+  let account = await screen.findByText(`${actor} · ${role}`, { selector: 'summary' });
+  expect(within(screen.getByRole('region', { name: 'Platform applications' })).getAllByRole('article')).toHaveLength(appCount);
+  if (actor === 'dev') {
+    fireEvent.click(screen.getByRole('link', { name: 'Open Devstream' }));
+    account = within(screen.getByRole('banner', { name: 'Devstream' })).getByText('dev · Publisher');
+  }
+  fireEvent.click(account);
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+
+  expect(await screen.findByRole('button', { name: 'Sign in' })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Datastream' })).toHaveFocus());
+  expect(screen.queryByRole('region', { name: 'Platform applications' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('banner', { name: 'Devstream', hidden: true })).not.toBeInTheDocument();
+  expect(window.location.search).toBe('');
+  expect(global.fetch).toHaveBeenCalledWith(SESSION_URL, expect.objectContaining({ method: 'POST' }));
+  expect(global.fetch).toHaveBeenCalledWith(SESSION_URL, expect.objectContaining({
+    method: 'DELETE', headers: expect.objectContaining({ 'X-Datastream-CSRF': 'test' }),
+  }));
 });
 
 test('the default hub opens Devstream with the keyboard and preserves its destination across navigation', async () => {
@@ -415,6 +457,7 @@ test('opening a saved model restores full workbench data and offers its exact An
     analysis_context: context,
   } });
   global.fetch = jest.fn(async (url, options) => {
+    if (url === SESSION_URL) return sessionResponse();
     const payload = options?.body && JSON.parse(options.body);
     if (!payload) return { ok: true, json: async () => [previous] };
     return { ok: true, json: async () => ({ fields: [], metrics: [] }) };

@@ -131,7 +131,7 @@ Save the printed `dev` and `user` passwords privately. The launcher uses the sam
 
 To start just the Hub, run `python -m backend.datastream_local --hub-only`. Add `--init` if you are creating the accounts for the first time. The Hub handles sign-in with the same private account file while the other apps are stopped. If the Hub is already running in an old terminal, restart it to load the account handler.
 
-Open [Datastream Hub](http://localhost:3000/) in two separate browser profiles. Select **Sign in** in the Hub and use `dev` in one profile and `user` in the other. Use the Hub links to open Devstream, Slipstream and the Publishing Portal. Keep `localhost` in the address so the apps share the account cookie within each profile.
+Open [Datastream](http://localhost:3000/) in two separate browser profiles. Sign in from the landing page as `dev` in one profile and `user` in the other. Use the Hub links to open Devstream, Slipstream and the Publishing Portal. Keep `localhost` in the address so the apps share the account cookie within each profile.
 
 The developer sees all app cards. The reader sees only Slipstream and Publishing Portal. The apps need their own services when you open them. Their service status does not decide which cards you see or whether you can sign in.
 
@@ -145,7 +145,7 @@ With Chrome installed, run `python tests/run_datastream_platform_browser.py` to 
 
 ### Open Slipstream by itself
 
-Run `gemini/Launch-Slipstream-Desktop.cmd` from the Slipstream checkout on the same computer. Set `REACT_APP_ENABLE_LOCAL_SLIPSTREAM=true` before starting or building the Datastream frontend. For local development, you can put that line in `frontend/frontend/.env.development.local` and restart the frontend. Open the Datastream hub on `localhost` or `127.0.0.1` and select **Open local Slipstream**.
+Run `gemini/Launch-Slipstream-Desktop.cmd` from the Slipstream checkout on the same computer. To open it from Datastream, start the Hub with the launcher above, sign in, and select **Open local Slipstream**.
 
 Slipstream opens in the current tab. Use **Datastream** in Slipstream's header to return to the hub, or use the browser's Back button. Save any Devstream work you want to reopen before leaving through Slipstream. Use the platform launcher above when testing shared sign-in and publishing.
 

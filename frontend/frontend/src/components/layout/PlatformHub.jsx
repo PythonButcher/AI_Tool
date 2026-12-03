@@ -77,6 +77,21 @@ function readFallbackTheme() {
   }
 }
 
+export function PlatformLanding({ headingRef }) {
+  return (
+    <main className="platform-landing" aria-labelledby="platform-landing-title">
+      <div className="platform-landing__content">
+        <div className="platform-landing__intro">
+          <img src={`${process.env.PUBLIC_URL || ''}/stream-mark.png`} alt="" width="48" height="48" />
+          <h1 id="platform-landing-title" ref={headingRef} tabIndex={-1}>Datastream</h1>
+          <p>Datastream connects data analysis, source documents, and published reports in one workspace. Sign in to open the apps available to you.</p>
+        </div>
+        <DatastreamAccount inline />
+      </div>
+    </main>
+  );
+}
+
 export default function PlatformHub({ links = {}, headingRef }) {
   const themeContext = useContext(ThemeContext);
   const account = useDatastreamAccount();

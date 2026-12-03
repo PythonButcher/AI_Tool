@@ -1,23 +1,23 @@
 # Project Execution Status
 
-## Current Gate: Hub-owned sign-in and reader app access
+## Current Gate: Signed-out Datastream landing
 
-- **Current Gate**: Hub-owned sign-in and reader app access
+- **Current Gate**: Signed-out Datastream landing
 - **Roadmap Phase**: Phase 2
 - **Phase State**: `AWAITING USER ACCEPTANCE`
-- **What This State Means**: Engineering verified Hub-owned sign-in and role-specific app cards. The user owns the browser decision in chat.
-- **Current Milestone**: Hub account and reader layout decision
+- **What This State Means**: The signed-out landing and role transitions passed engineering verification.
+- **Current Milestone**: Signed-out landing decision
 - **Automatic Continuation**: `WAIT_FOR_USER`
 - **Current Owner**: User
 - **Backend Readiness**: `backend_contract_ready`
 - **Frontend Readiness**: `not_applicable`
-- **Next Action**: The user makes the browser decision in chat.
-- **Required Action**: Await user direction for further work.
+- **Next Action**: The user makes the browser decision in chat and decides when Gemini starts visual polish.
+- **Required Action**: Await user direction before further frontend work.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
 - **Roadmap**: `project_docs/active/future/codex/datastream_publishing_portal_standalone_application_build_plan.md` (Section 2)
 - **Active Handoff**: None.
-- **Latest Verification**: `python tests/run_datastream_platform_browser.py --hub-only` verified both roles with companion services stopped, including the reader's two app cards and redirect from a Devstream bookmark. The full platform browser check verified the shared session still works across Devstream, Slipstream and Publishing Portal. See the [Windows launcher](../../../README.md#run-the-local-datastream-platform-on-windows).
+- **Latest Verification**: All 24 focused React tests and the production build passed. The Hub-only Chrome test verified the loading state, responsive landing, both roles, direct Devstream navigation, and sign-out in isolated profiles. A fresh Chrome context rendered the landing at localhost:3000. The full Chrome smoke test verified publishing from Devstream and Slipstream, Portal reading, and shared sign-out.
 
 ## Pending Slipstream Acceptance
 

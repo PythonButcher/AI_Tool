@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { HelpOverlayProvider } from '../../context/HelpOverlayContext';
 import { MuiThemeContext } from '../../context/MuiThemeContext';
 import { WarehouseProvider } from '../../context/WarehouseContext';
-import PlatformHub from './PlatformHub';
+import PlatformHub, { PlatformLanding } from './PlatformHub';
 import { DatastreamAccountProvider, useDatastreamAccount } from './DatastreamAccount';
 import { DEVSTREAM_WORKSPACE_ID } from './workspacePortal';
 
@@ -35,11 +35,14 @@ function PlatformRoutes({ Workspace }) {
   const [href, setHref] = useState(() => window.location.href);
   const reader = account?.session?.can_publish === false;
   const checking = account?.status === 'checking';
-  const showWorkspace = isDevstream(href) && !reader && !checking;
+  const signedOut = Boolean(account && !account.session);
+  const canOpenWorkspace = !signedOut && !reader;
+  const showWorkspace = canOpenWorkspace && isDevstream(href);
+  const view = checking ? 'checking' : signedOut ? 'landing' : showWorkspace ? 'workspace' : 'hub';
   const [hasOpenedWorkspace, setHasOpenedWorkspace] = useState(() => isDevstream(href));
   const workspaceRef = useRef(null);
-  const hubHeadingRef = useRef(null);
-  const previousView = useRef(showWorkspace);
+  const pageHeadingRef = useRef(null);
+  const previousView = useRef(view);
   const lastWorkspaceFocus = useRef(null);
 
   const syncLocation = useCallback(() => {
@@ -66,20 +69,22 @@ function PlatformRoutes({ Workspace }) {
   }, [showWorkspace]);
 
   useEffect(() => {
-    if (!reader) return;
+    if (checking || canOpenWorkspace) return;
     setHasOpenedWorkspace(false);
+    lastWorkspaceFocus.current = null;
     if (!isDevstream(href)) return;
     const safeHref = platformHref(href, false);
     window.history.replaceState(null, '', safeHref);
     setHref(safeHref);
-  }, [href, reader]);
+  }, [href, checking, canOpenWorkspace]);
 
   useEffect(() => {
-    if (previousView.current === showWorkspace) return;
-    previousView.current = showWorkspace;
+    const from = previousView.current;
+    if (from === view) return;
+    previousView.current = view;
 
-    if (!showWorkspace) {
-      hubHeadingRef.current?.focus();
+    if (view !== 'workspace') {
+      if (from !== 'checking') pageHeadingRef.current?.focus();
       return;
     }
 
@@ -87,7 +92,7 @@ function PlatformRoutes({ Workspace }) {
     if (!workspaceRef.current?.contains(document.activeElement)) {
       workspaceRef.current?.querySelector('main')?.focus();
     }
-  }, [showWorkspace]);
+  }, [view]);
 
   function handleNavigation(event) {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -102,16 +107,17 @@ function PlatformRoutes({ Workspace }) {
   const links = { devstream: devstreamLink };
   const hostname = new URL(href).hostname;
   if (account?.portalUrl) links['publishing-portal'] = { href: account.portalUrl };
-  if (account && (account.session || process.env.REACT_APP_ENABLE_LOCAL_SLIPSTREAM === 'true')) {
+  if (account?.session) {
     links.slipstream = { href: `http://${hostname}:${process.env.REACT_APP_DATASTREAM_SLIPSTREAM_PORT || '5173'}/` };
   }
 
   return (
     <MuiThemeContext workspaceVisible={showWorkspace}>
-      {checking && <main aria-busy="true"><p role="status">Checking Datastream sign-in…</p></main>}
-      {!checking && !showWorkspace && <PlatformHub links={links} headingRef={hubHeadingRef} />}
-      {/* Keep open tools and working data mounted across trips to the hub. */}
-      {!checking && !reader && hasOpenedWorkspace && (
+      {checking && <main className="platform-session-check" aria-busy="true"><p role="status">Checking Datastream sign-in…</p></main>}
+      {view === 'landing' && <PlatformLanding headingRef={pageHeadingRef} />}
+      {view === 'hub' && <PlatformHub links={links} headingRef={pageHeadingRef} />}
+      {/* Keep open tools and working data mounted as the publisher moves between Devstream and the Hub. */}
+      {canOpenWorkspace && hasOpenedWorkspace && (
         <div id={DEVSTREAM_WORKSPACE_ID} ref={workspaceRef} hidden={!showWorkspace}>
           <WarehouseProvider>
             <HelpOverlayProvider>

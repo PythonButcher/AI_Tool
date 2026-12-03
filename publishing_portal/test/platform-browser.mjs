@@ -18,7 +18,6 @@ async function fresh() {
 const summary = (page, text) => page.locator('summary').filter({ hasText: text });
 async function signIn(page, username) {
   await page.goto(hub);
-  await summary(page, 'Sign in').click();
   const signIn = page.getByRole('button', { name: 'Sign in', exact: true });
   await page.getByLabel('Username').fill(username);
   if (username === 'dev') {
@@ -100,7 +99,7 @@ try {
   await reader.getByRole('button', { name: 'Sign out', exact: true }).click();
   await reader.getByText('Sign in with an account that has access to this report.').waitFor();
   await reader.getByRole('link', { name: 'Datastream hub' }).click();
-  await summary(reader, 'Sign in').waitFor();
+  await reader.getByRole('button', { name: 'Sign in', exact: true }).waitFor();
   assert.equal((await reader.request.get(hub + session)).status(), 401);
   assert.equal((await dev.request.get(slipstream + session)).status(), 200);
   console.log('SYSTEM PASS: Hub login, Devstream and Slipstream publishing, Portal Library and pinned read, denied access, shared sign-out, independent profiles.');

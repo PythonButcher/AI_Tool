@@ -61,3 +61,26 @@
     inset: 5rem 1rem auto auto;
   }
 }
+
+.datastream-account--inline .datastream-account__panel {
+  position: static;
+  width: 100%;
+  gap: 1rem;
+  padding: clamp(1rem, 4vw, 2rem);
+}
+
+.datastream-account--inline .datastream-account__form {
+  gap: 1rem;
+}
+
+.datastream-account--inline .datastream-account__form input,
+.datastream-account--inline button {
+  min-height: 44px;
+  font-size: 1rem;
+}
+
+.datastream-account--inline button {
+  justify-content: center;
+  background: var(--text-primary);
+  color: var(--bg-primary);
+}

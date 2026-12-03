@@ -132,7 +132,6 @@ def launch(options, data: Path, cli: list[str], *, workspace: Path = ROOT, requi
         "DATASTREAM_DEVSTREAM_PORT": str(options.devstream_port),
         "REACT_APP_API_URL": ".",
         "REACT_APP_DATASTREAM_PORTAL_PORT": str(options.portal_port),
-        "REACT_APP_ENABLE_LOCAL_SLIPSTREAM": str(use_slipstream).lower(),
         "REACT_APP_DATASTREAM_SLIPSTREAM_PORT": str(options.slipstream_port),
         "VITE_DATASTREAM_HUB_PORT": str(options.hub_port),
         "VITE_DATASTREAM_PORTAL_PORT": str(options.portal_port),

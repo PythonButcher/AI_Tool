@@ -47,6 +47,12 @@
   },
   "authorization_state": "AUTHORIZED",
   "lifecycle_state": "AWAITING USER ACCEPTANCE",
+  "hub_landing_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-12-03",
+    "scope": "Implement the signed-out landing page at the local Hub, retain Hub-owned test sign-in and role routing, and verify in Chrome with disposable accounts. Visual polish remains available for a separate Gemini assignment at the user's direction.",
+    "codex_frontend_implementation_authorized": true
+  },
   "antigravity_harness_refinement_authorization": {
     "approved_by": "User",
     "approved_at": "2026-12-02",

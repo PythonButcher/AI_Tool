@@ -1,20 +1,20 @@
-Goal: Await user direction for local Datastream account and publishing work.
+Goal: Await user direction for the Datastream landing.
 
 ## User Outcome
 
-The user decides when local Datastream work resumes and what it covers.
+The user decides when to start visual polish and what it covers.
 
 ## Scope
 
-Hold implementation until the user gives further direction in chat.
+Hold further frontend work until the user gives direction in chat.
 
 ## Contracts
 
-Use the [execution status](../status/project_execution_status.md), [authorization record](../status/phase_authorization.json) and [publishing contract](../contracts/publishing_portal_table_snapshot.md).
+Use the [execution status](../status/project_execution_status.md) and [authorization record](../status/phase_authorization.json).
 
 ## Acceptance
 
-The user provides direction in chat before Codex opens another work gate.
+The user defines the scope before Codex opens another work gate.
 
 ## Verification
 
