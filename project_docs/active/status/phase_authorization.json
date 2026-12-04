@@ -47,6 +47,10 @@
   },
   "authorization_state": "AUTHORIZED",
   "lifecycle_state": "AWAITING USER ACCEPTANCE",
+  "documentation_refresh": {
+    "requested_at": "2026-12-04",
+    "scope": "Reconcile documentation with committed Datastream work and record deferred next-work options."
+  },
   "hub_landing_authorization": {
     "approved_by": "User",
     "approved_at": "2026-12-03",
@@ -703,6 +707,24 @@
     "publishing_portal/test/portal.test.mjs",
     "publishing_portal/README.md",
     "project_docs/archive/datastream_test_sign_in_frontend_return_2026_12_02.md",
+    "project_docs/archive/README.md",
+    "project_docs/archive/semantic_model_builder_kickoff.md",
+    "project_docs/archive/semantic_model_builder_gemini_brief.md",
+    "project_docs/archive/claude_plain_language_bi_handoff.md",
+    "project_docs/INDEX.md",
+    "project_docs/active/README.md",
+    "project_docs/active/future/README.md",
+    "project_docs/active/future/next_work_options.md",
+    "project_docs/active/future/codex/README.md",
+    "project_docs/active/future/codex/datastream_publishing_portal_standalone_application_build_plan.md",
+    "project_docs/active/future/codex/semantic_model_builder_kickoff.md",
+    "project_docs/active/future/codex/semantic_model_builder_gemini_brief.md",
+    "project_docs/active/future/codex/semantic_model_builder_plan.md",
+    "project_docs/active/ai_chat/README.md",
+    "project_docs/active/ai_chat/claude_plain_language_bi_handoff.md",
+    "project_docs/active/semantic_models/README.md",
+    "project_docs/active/semantic_models/frontend_review_checkpoint.md",
+    "project_docs/active/reviews/devstream_ui_workflow_inventory.md",
     ".codex/hooks/harness_validation.py",
     ".codex/hooks/tests/test_harness_enforcement.py",
     ".agents/skills/auto-handoff-execution/SKILL.md",
@@ -728,5 +750,5 @@
     "project_docs/archive/datastream_hub_platform_entry_accepted_2026_11_25.md"
   ],
   "accepted_change_snapshot": "project_docs/active/status/accepted_change_snapshot.json",
-  "codex_frontend_edits_allowed": true
+  "codex_frontend_edits_allowed": false
 }

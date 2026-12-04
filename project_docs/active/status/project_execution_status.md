@@ -1,23 +1,26 @@
 # Project Execution Status
 
-## Current Gate: Signed-out Datastream landing
+## Current Gate: Local Datastream Hub and Reader Workspace
 
-- **Current Gate**: Signed-out Datastream landing
+- **Current Gate**: Local Datastream Hub and Reader Workspace
 - **Roadmap Phase**: Phase 2
 - **Phase State**: `AWAITING USER ACCEPTANCE`
-- **What This State Means**: The signed-out landing and role transitions passed engineering verification.
-- **Current Milestone**: Signed-out landing decision
+- **What This State Means**: The local Hub, role-based routing, private publishing flow, and Reader Workspace are implemented. Final browser acceptance remains with the user.
+- **Current Milestone**: Hub and Reader Workspace decision
 - **Automatic Continuation**: `WAIT_FOR_USER`
 - **Current Owner**: User
 - **Backend Readiness**: `backend_contract_ready`
 - **Frontend Readiness**: `not_applicable`
-- **Next Action**: The user makes the browser decision in chat and decides when Gemini starts visual polish.
-- **Required Action**: Await user direction before further frontend work.
+- **Required Action**: Await the user's browser decision or choice of follow-up in chat.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
 - **Roadmap**: `project_docs/active/future/codex/datastream_publishing_portal_standalone_application_build_plan.md` (Section 2)
 - **Active Handoff**: None.
-- **Latest Verification**: All 24 focused React tests and the production build passed. The Hub-only Chrome test verified the loading state, responsive landing, both roles, direct Devstream navigation, and sign-out in isolated profiles. A fresh Chrome context rendered the landing at localhost:3000. The full Chrome smoke test verified publishing from Devstream and Slipstream, Portal reading, and shared sign-out.
+- **Latest Verification**: On December 4, all 23 React app tests and 20 publishing backend tests passed. The React suite needed a longer timeout for one dataset test. The Portal browser suite could not reach its loopback server in the sandbox. The December 3 Chrome evidence covers the initial landing, role transitions, publishing from Devstream and Slipstream, Portal reading, and shared sign-out.
+
+The signed-out Hub has a polished landing with an optional dark-mode snow effect. The reader Hub opens Slipstream and Publishing Portal and provides Working Notes, a Follow-Up Tracker, and a customizable tool dock. Notes, follow-ups, and dock settings use account-keyed storage in the local browser profile. The [Windows setup guide](../../../README.md#run-the-local-datastream-platform-on-windows) describes the live workflow.
+
+See [next-work options](../future/next_work_options.md) for candidate follow-ups.
 
 ## Pending Slipstream Acceptance
 
@@ -69,4 +72,4 @@ The [ML Studio contract](../contracts/ml_studio.md) retains capability limitatio
 
 ## Completion Rule
 
-The user owns final browser decisions in chat. Phase 2 continues to track the wider private publishing and reader scope.
+The user owns final browser decisions in chat. Publishing Portal Phase 2 remains open for the broader private publishing and reader scope.

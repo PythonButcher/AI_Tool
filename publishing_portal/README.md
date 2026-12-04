@@ -2,7 +2,7 @@
 
 The Publishing Portal Library shows private reports shared with the signed-in account. The built-in **Monthly Operating Expenses** sample is available with the Portal alone.
 
-For Hub sign-in and publishing from Devstream or Slipstream, use the [Datastream Windows launcher](../README.md#run-the-local-datastream-platform-on-windows). It starts the services together. Sign in at the Hub and open the Portal from its app card.
+For Hub sign-in and publishing from Devstream or Slipstream, use the [Datastream Windows launcher](../README.md#run-the-local-datastream-platform-on-windows). It starts the services together. Sign in at the Hub and open the Portal from its app card. The Reader Workspace keeps personal working notes and follow-ups in the browser profile. The Portal Library shows published table snapshots based on the account's View grants. See the [private snapshot contract](../project_docs/active/contracts/publishing_portal_table_snapshot.md) for release and version behavior.
 
 ## Run the Portal separately on Windows
 

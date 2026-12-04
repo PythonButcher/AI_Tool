@@ -133,7 +133,11 @@ To start just the Hub, run `python -m backend.datastream_local --hub-only`. Add 
 
 Open [Datastream](http://localhost:3000/) in two separate browser profiles. Sign in from the landing page as `dev` in one profile and `user` in the other. Use the Hub links to open Devstream, Slipstream and the Publishing Portal. Keep `localhost` in the address so the apps share the account cookie within each profile.
 
-The developer sees all app cards. The reader sees only Slipstream and Publishing Portal. The apps need their own services when you open them. Their service status does not decide which cards you see or whether you can sign in.
+Hub sign-in and sign-out work while the Hub is running. Each companion app needs its own service when opened. The developer sees all app cards. The reader gets a dedicated workspace with links to Slipstream and Publishing Portal.
+
+The Reader Workspace tool dock includes **Working Notes**, **Follow-Up Tracker**, and a **Tool Directory** for finding tools and choosing what to pin. Notes, follow-ups, and dock preferences survive reloads in the same browser profile and are stored locally under the reader's account ID. Report Bookmarks, Variance Calculator, and Review Sign-Offs appear as upcoming tools.
+
+On the signed-out landing, the optional **night snow** control is available in dark mode. The browser saves the preference and applies the effect on the signed-out landing.
 
 - In Devstream, choose a saved dataset in **Data Hub** and select **Publish selected dataset**. Pick columns and, if needed, filter the rows. Review the snapshot and select **Approve and publish**.
 - In Slipstream, open the **Data Table**, filter the rows you want and select **Publish selected rows**. Review the snapshot before publishing.

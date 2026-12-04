@@ -19,6 +19,9 @@ This is the top-level routing file. Use it to find the smallest current document
 | Check concise current status | `project_docs/active/status/project_execution_status.md` |
 | Check implementation authorization | `project_docs/active/status/phase_authorization.json` |
 | Work on the current project gate | `project_docs/active/active_gate/README.md` |
+| Run the local Hub and Reader Workspace | [Datastream Windows setup](../README.md#run-the-local-datastream-platform-on-windows) |
+| Understand private publishing and reader access | [Publishing Portal snapshot contract](active/contracts/publishing_portal_table_snapshot.md) |
+| Compare possible next work | [Next-work options](active/future/next_work_options.md) |
 | Save and reopen working datasets | `project_docs/active/saved_datasets/README.md` |
 | Build and version semantic models | `project_docs/active/semantic_models/README.md` |
 | Find data tools and review missing UI capabilities | `project_docs/active/reviews/devstream_ui_workflow_inventory.md` |
@@ -50,7 +53,7 @@ AI Chat is a BI-first NLP workspace. Existing grounded answers, semantic-model r
 
 Decision Intelligence output has been removed from the AI Chat product path. Isolated backend services remain for compatibility only and must not be treated as active UI scope.
 
-Phase 13 establishes ML Studio as a first-class Devstream destination. All five local task workflows and the theme-aligned frontend are engineering-complete; final browser acceptance belongs to the user. Status records verification and remaining limitations.
+Datastream Hub provides local sign-in and role-based app access. The Reader Workspace opens Slipstream and the Publishing Portal and includes browser-local notes and follow-ups. See [execution status](active/status/project_execution_status.md) for current verification and open decisions.
 
 ## Ownership
 

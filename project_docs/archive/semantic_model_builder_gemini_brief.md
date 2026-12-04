@@ -1,3 +1,5 @@
+> Historical reference. Gemini returned the editor. The [Codex review checkpoint](../active/semantic_models/frontend_review_checkpoint.md) tracks pending integration review.
+
 Goal: Let a Devstream user create, validate, save, and reopen a named semantic model revision from a selected Data Hub dataset.
 
 This is the design brief for the future Gemini assignment. Codex will activate the bounded handoff after verifying the API and will supply the actual contract, representative payloads, supported dataset cases, and focused target files.

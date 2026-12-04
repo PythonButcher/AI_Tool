@@ -1,8 +1,10 @@
+> Historical reference. The named-revision backend assignment was delivered. See the [current roadmap](../active/semantic_models/README.md).
+
 Goal: Save, validate, and reopen named semantic model revisions against a selected Data Hub dataset.
 
 ## Authorization and first action
 
-Begin implementation now in the existing local AI_Tool checkout. The user's November 29 direction authorizes this separate Codex chat to implement the first backend phase and directs Gemini to own the UI. Read [the roadmap](semantic_model_builder_plan.md), [repository rules](../../../../AGENTS.md), [current status](../../status/project_execution_status.md), [authorization](../../status/phase_authorization.json), [the active gate](../../active_gate/README.md), and [saved dataset behavior](../../saved_datasets/README.md). Follow the project-doc-governance and active-gate-governance skills. Preserve any pending user browser decisions in status as their own entries. Activate only this backend phase, record the explicit authorization and target path boundary, and create a durable active roadmap and working API contract before mutating source. Keep Codex frontend authorization off for this assignment.
+Begin implementation now in the existing local AI_Tool checkout. The user's November 29 direction authorizes this separate Codex chat to implement the first backend phase and directs Gemini to own the UI. Read [the roadmap](../active/semantic_models/README.md), [repository rules](../../AGENTS.md), [current status](../active/status/project_execution_status.md), [authorization](../active/status/phase_authorization.json), [the active gate](../active/active_gate/README.md), and [saved dataset behavior](../active/saved_datasets/README.md). Follow the project-doc-governance and active-gate-governance skills. Preserve any pending user browser decisions in status as their own entries. Activate only this backend phase, record the explicit authorization and target path boundary, and create a durable active roadmap and working API contract before mutating source. Keep Codex frontend authorization off for this assignment.
 
 ## Target and working contract
 

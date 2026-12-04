@@ -16,7 +16,7 @@ All four routes are mounted in the Flask app. The backend gate passed 96 builder
 
 ## Required Context
 
-Read the [active gate](../active_gate/README.md), [execution status](../status/project_execution_status.md), [authorization](../status/phase_authorization.json), [frontend guardrail](../rules/CODEX_FRONTEND_GUARDRAIL_READ_FIRST.md), [API contract and fixtures](../contracts/semantic_model_builder.md), and [Gemini design brief](../future/codex/semantic_model_builder_gemini_brief.md).
+Read the [active gate](../active_gate/README.md), [execution status](../status/project_execution_status.md), [authorization](../status/phase_authorization.json), [frontend guardrail](../rules/CODEX_FRONTEND_GUARDRAIL_READ_FIRST.md), and [API contract and fixtures](../contracts/semantic_model_builder.md). The [original Gemini design brief](../../archive/semantic_model_builder_gemini_brief.md) provides historical scope for the returned editor.
 
 ## Scope And Target Files
 

@@ -50,7 +50,7 @@ Add spreadsheet mapping after the structured contract is verified. A later docum
 | 4. Import business definitions | Codex verifies structured import, reconciliation, and selective apply. Gemini owns the review and mapping interface after the API passes. | A company glossary maps supported items, leaves unmatched items pending, shows conflicts, and creates a deliberate version. Mixed-success files, oversized uploads, invalid expressions, and safe retries are tested. |
 | 5. Use a saved revision | Codex adds explicit Analytics and AI Chat model-revision selection and lineage. Gemini follows for a bounded selection and provenance experience. | One governed metric agrees across consumers and a saved reference remains pinned after a newer model revision is saved. Drift and unavailable dependencies produce actionable errors. |
 
-Use one active gate and one bounded Gemini assignment at a time. Codex reviews source, contract parity, and tests before transferring ownership. The user owns final browser acceptance. [Kickoff](semantic_model_builder_kickoff.md) · [Gemini design brief](semantic_model_builder_gemini_brief.md)
+Use the [Semantic Model Builder roadmap](../../semantic_models/README.md) for delivery order and the [review checkpoint](../../semantic_models/frontend_review_checkpoint.md) for the returned editor.
 
 ## Launch boundary
 

@@ -16,6 +16,10 @@ Use that folder only when historical detail is explicitly needed.
 
 ## Recent Status History
 
+The [Semantic Model Builder backend kickoff](semantic_model_builder_kickoff.md) and [original Gemini design brief](semantic_model_builder_gemini_brief.md) record the assignments behind the returned editor. The [Codex integration review](../active/semantic_models/frontend_review_checkpoint.md) remains paused.
+
+The [plain-language BI handoff](claude_plain_language_bi_handoff.md) records the AI Chat assignment that added relative periods and category comparisons.
+
 The user accepted [Reset Analytics](analytics_reset_accepted_2026_11_28.md) and [Data Model Check keys](data_model_key_checks_accepted_2026_11_28.md) on November 28, 2026.
 
 The accepted Data Hub and navigation rebuild is preserved in its [delivery plan](data_hub_navigation_rebuild_accepted_2026_11_22.md).

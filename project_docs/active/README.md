@@ -12,11 +12,13 @@ This file is the active navigation hub. If this file conflicts with an archived 
 | 2 | `project_docs/active/status/phase_authorization.json` | Canonical implementation authority |
 | 3 | `project_docs/active/rules/DOCUMENTATION_GOVERNANCE.md` | Authority and lifecycle boundaries |
 | 4 | `project_docs/active/rules/CODEX_FRONTEND_GUARDRAIL_READ_FIRST.md` | Ownership boundary |
-| 3 | `project_docs/active/contracts/decision_objects.md` | Contract reference when touching payloads |
-| 4 | `project_docs/active/codex_harness_engineering.md` | Run efficiency for substantial Codex work |
-| 5 | `project_docs/active/agent_harness/README.md` | Reusable harness, hooks, and future-project template |
+| 5 | `project_docs/active/active_gate/README.md` | Current gate and owner |
+| 6 | `project_docs/active/codex_harness_engineering.md` | Run efficiency for substantial Codex work |
+| 7 | `project_docs/active/agent_harness/README.md` | Reusable harness, hooks, and future-project template |
 
 ## Current Direction
+
+Datastream Hub connects local test sign-in to Devstream, Slipstream, and Publishing Portal. Readers use a dedicated workspace with local notes and follow-ups alongside the two reader apps. The [Windows setup guide](../../README.md#run-the-local-datastream-platform-on-windows) explains how to run the platform.
 
 AI Chat is a BI-first NLP workspace. Grounded answers, semantic-model reasoning, tables, charts, conversational refinements, artifact inspection, and BI exports are the active product scope.
 
@@ -43,6 +45,7 @@ The user accepted the shared dark theme. AI Chat's model routing, layout and con
 | PostgreSQL workspace | `project_docs/active/contracts/postgres_workspace.md` | Database discovery, selected snapshots, and reopening saved models |
 | Multiple-source relationship contract | `project_docs/active/contracts/multiple_data_source_relationships.md` | Relationship persistence, validation, diagnostics, and activation truth |
 | Project active gate | `project_docs/active/active_gate/README.md` | The only active work workspace |
+| Publishing Portal | [Private table snapshot contract](contracts/publishing_portal_table_snapshot.md) · [Build plan](future/codex/datastream_publishing_portal_standalone_application_build_plan.md) | Local pilot and longer-term reporting scope |
 | Saved datasets | `project_docs/active/saved_datasets/README.md` | Named persistence, governed activation, and integration order |
 | Semantic Model Builder | `project_docs/active/semantic_models/README.md` | Dataset-scoped validation, named revisions, and delivery order |
 | Analytics product rebuild | `project_docs/active/analytics/README.md` | Product requirements and verification scope |
