@@ -346,12 +346,26 @@ export const ACCOUNT_PREVIEW = {
 };
 
 export const READER_NOTES_STORAGE_PREFIX = 'datastream_reader_notes_v1_';
+export const READER_TASKS_STORAGE_PREFIX = 'datastream_reader_tasks_v1_';
+export const READER_TOOL_PREFS_STORAGE_PREFIX = 'datastream_reader_tool_prefs_v1_';
 
 export const READER_NOTE_CATEGORIES = [
   'Report Review',
   'Document Check',
   'Action Item',
   'General',
+];
+
+export const READER_TASK_SOURCES = [
+  'Publishing Portal',
+  'Slipstream',
+  'General',
+];
+
+export const READER_TASK_PRIORITIES = [
+  { id: 'high', label: 'High' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'low', label: 'Low' },
 ];
 
 export const READER_APP_SPECS = {
@@ -368,26 +382,58 @@ export const READER_REPORT_ROWS = [
 export const READER_ARCHITECTURE_SPECS = [
   { label: 'Evidence trace', value: 'Document to row' },
   { label: 'Report delivery', value: 'Versioned snapshots' },
-  { label: 'Session notes', value: 'Saved on this device' },
+  { label: 'Workspace tools', value: 'Saved on this device' },
 ];
 
-export const READER_UPCOMING_TOOLS = [
+export const READER_TOOL_CATALOG = [
+  {
+    id: 'notes',
+    title: 'Working Notes',
+    shortLabel: 'Notes',
+    category: 'Documentation',
+    description: 'Capture structured review observations, source references, and pinned excerpts.',
+    iconKey: 'notes',
+    available: true,
+    defaultPinned: true,
+  },
+  {
+    id: 'tasks',
+    title: 'Follow-Up Tracker',
+    shortLabel: 'Follow-Ups',
+    category: 'Review',
+    description: 'Track sign-offs, priority checks, owners, and due dates across report reviews.',
+    iconKey: 'tasks',
+    available: true,
+    defaultPinned: true,
+  },
   {
     id: 'report-bookmarks',
     title: 'Report Bookmarks',
-    description: 'Pin recurring Publishing Portal views and filters for one-click return.',
+    shortLabel: 'Bookmarks',
+    category: 'Reporting',
+    description: 'Pin recurring Publishing Portal snapshots and saved filters for one-click return.',
     iconKey: 'bookmark',
-  },
-  {
-    id: 'follow-up-tasks',
-    title: 'Follow-Up Tracker',
-    description: 'Log review sign-offs, owners, and due dates next to shared reports.',
-    iconKey: 'tasks',
+    available: false,
+    defaultPinned: false,
   },
   {
     id: 'variance-calculator',
     title: 'Variance Calculator',
-    description: 'Check period deltas, basis points, and margin ratios while reviewing.',
+    shortLabel: 'Variance',
+    category: 'Analysis',
+    description: 'Check period deltas, basis points, and margin ratios inline while reviewing.',
     iconKey: 'calculator',
+    available: false,
+    defaultPinned: false,
+  },
+  {
+    id: 'approval-signoffs',
+    title: 'Review Sign-Offs',
+    shortLabel: 'Sign-Offs',
+    category: 'Review',
+    description: 'Record formal review acknowledgements and handoff timestamps per snapshot.',
+    iconKey: 'check-square',
+    available: false,
+    defaultPinned: false,
   },
 ];

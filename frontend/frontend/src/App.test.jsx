@@ -203,38 +203,65 @@ test('the reader sees only the two permitted apps and a Devstream bookmark retur
   expect(screen.queryByRole('banner', { name: 'Devstream' })).not.toBeInTheDocument();
 });
 
-test('the reader workspace provides persistent working notes and upcoming tool placeholders without affecting dev hub', async () => {
+test('the reader workspace provides a collapsible tool dock, working notes, follow-up tracker, and tool directory', async () => {
   global.fetch.mockResolvedValue(sessionResponse('user'));
   const { unmount } = await renderApp('/');
 
-  const toolsRail = within(screen.getByRole('complementary', { name: 'Workspace tools' }));
+  const toolsAside = screen.getByRole('complementary', { name: 'Workspace tools' });
+  const toolsRail = within(toolsAside);
   expect(screen.getByRole('region', { name: 'Document and report structure overview' })).toBeVisible();
   expect(toolsRail.getByRole('heading', { name: 'Working Notes' })).toBeVisible();
-  expect(toolsRail.getByRole('heading', { name: 'Upcoming Tools' })).toBeVisible();
-  expect(toolsRail.getByText('Report Bookmarks')).toBeVisible();
-  expect(toolsRail.getByText('Follow-Up Tracker')).toBeVisible();
-  expect(toolsRail.getByText('Variance Calculator')).toBeVisible();
 
-  // Create a new working note, edit it, and verify persistence across reload
+  // Create a new working note, edit it, and verify persistence
   fireEvent.click(toolsRail.getByRole('button', { name: 'New note' }));
-  const titleInput = toolsRail.getByLabelText('Note title');
-  const categorySelect = toolsRail.getByLabelText('Note category');
-  const bodyInput = toolsRail.getByLabelText('Note content');
-
-  fireEvent.change(titleInput, { target: { value: 'Q4 Ledger Variance' } });
-  fireEvent.change(categorySelect, { target: { value: 'Document Check' } });
-  fireEvent.change(bodyInput, { target: { value: 'Verify credit CR-9061 on page 2.' } });
-
+  fireEvent.change(toolsRail.getByLabelText('Note title'), { target: { value: 'Q4 Ledger Variance' } });
+  fireEvent.change(toolsRail.getByLabelText('Note category'), { target: { value: 'Document Check' } });
+  fireEvent.change(toolsRail.getByLabelText('Note content'), { target: { value: 'Verify credit CR-9061 on page 2.' } });
   expect(toolsRail.getByRole('option', { name: /Q4 Ledger Variance/i })).toHaveAttribute('aria-selected', 'true');
   expect(localStorage.getItem('datastream_reader_notes_v1_user')).toContain('Q4 Ledger Variance');
 
-  // Re-mount as reader and confirm the note persisted
+  // Collapse the tools sidebar, then re-open straight into Follow-Up Tracker via the dock rail
+  fireEvent.click(toolsRail.getByRole('button', { name: 'Collapse workspace tools' }));
+  expect(toolsAside).toHaveAttribute('data-collapsed', '');
+  expect(toolsRail.queryByRole('heading', { name: 'Working Notes' })).not.toBeInTheDocument();
+
+  fireEvent.click(toolsRail.getByRole('button', { name: 'Follow-Up Tracker' }));
+  expect(toolsAside).not.toHaveAttribute('data-collapsed');
+  expect(toolsRail.getByRole('heading', { name: 'Follow-Up Tracker' })).toBeVisible();
+
+  // Add and complete a follow-up item
+  fireEvent.change(toolsRail.getByLabelText('Follow-up item'), { target: { value: 'Verify Q4 margin footnote' } });
+  fireEvent.change(toolsRail.getByLabelText('Follow-up source'), { target: { value: 'Slipstream' } });
+  fireEvent.change(toolsRail.getByLabelText('Follow-up priority'), { target: { value: 'high' } });
+  fireEvent.click(toolsRail.getByRole('button', { name: 'Add' }));
+  expect(toolsRail.getByText('Verify Q4 margin footnote')).toBeVisible();
+
+  fireEvent.click(toolsRail.getByRole('button', { name: 'Mark Verify Q4 margin footnote complete' }));
+  fireEvent.click(toolsRail.getByRole('button', { name: /Done \(1\)/ }));
+  expect(toolsRail.getByText('Verify Q4 margin footnote')).toBeVisible();
+
+  // Open Tool Directory, browse upcoming tools, filter, and customize rail pinning
+  fireEvent.click(toolsRail.getByRole('button', { name: 'Tool Directory' }));
+  expect(toolsRail.getByRole('heading', { name: 'Tool Directory' })).toBeVisible();
+  expect(toolsRail.getByRole('heading', { name: 'Upcoming Tools' })).toBeVisible();
+  expect(toolsRail.getByText('Report Bookmarks')).toBeVisible();
+  expect(toolsRail.getByText('Variance Calculator')).toBeVisible();
+
+  fireEvent.click(toolsRail.getByRole('button', { name: 'Unpin Follow-Up Tracker from dock' }));
+  const dockNav = within(toolsRail.getByRole('navigation', { name: 'Tool dock' }));
+  expect(dockNav.queryByRole('button', { name: 'Follow-Up Tracker' })).not.toBeInTheDocument();
+
+  fireEvent.change(toolsRail.getByLabelText('Filter workspace tools'), { target: { value: 'Variance' } });
+  expect(toolsRail.getByText('Variance Calculator')).toBeVisible();
+  expect(toolsRail.queryByText('Report Bookmarks')).not.toBeInTheDocument();
+
+  // Re-mount as reader and confirm tool prefs, notes, and follow-ups persisted
   unmount();
   await renderApp('/');
   const reloadedRail = within(screen.getByRole('complementary', { name: 'Workspace tools' }));
+  expect(reloadedRail.getByRole('heading', { name: 'Tool Directory' })).toBeVisible();
+  fireEvent.click(reloadedRail.getByRole('button', { name: 'Working Notes' }));
   expect(reloadedRail.getByRole('option', { name: /Q4 Ledger Variance/i })).toBeVisible();
-
-  // Delete the custom note
   fireEvent.click(reloadedRail.getByRole('option', { name: /Q4 Ledger Variance/i }));
   fireEvent.click(reloadedRail.getByRole('button', { name: 'Delete note' }));
   expect(reloadedRail.queryByRole('option', { name: /Q4 Ledger Variance/i })).not.toBeInTheDocument();

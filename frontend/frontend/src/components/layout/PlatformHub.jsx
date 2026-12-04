@@ -8,6 +8,9 @@ import {
   FaCalculator,
   FaChartBar,
   FaCheck,
+  FaCheckSquare,
+  FaChevronLeft,
+  FaChevronRight,
   FaClipboard,
   FaCompass,
   FaCubes,
@@ -19,10 +22,14 @@ import {
   FaPlus,
   FaProjectDiagram,
   FaRegFileAlt,
+  FaRegSquare,
+  FaSearch,
   FaShieldAlt,
   FaSnowflake,
+  FaStickyNote,
   FaSun,
   FaTasks,
+  FaThLarge,
   FaThumbtack,
   FaTimes,
   FaTrashAlt,
@@ -44,7 +51,11 @@ import {
   READER_NOTE_CATEGORIES,
   READER_NOTES_STORAGE_PREFIX,
   READER_REPORT_ROWS,
-  READER_UPCOMING_TOOLS,
+  READER_TASK_PRIORITIES,
+  READER_TASK_SOURCES,
+  READER_TASKS_STORAGE_PREFIX,
+  READER_TOOL_CATALOG,
+  READER_TOOL_PREFS_STORAGE_PREFIX,
 } from './platformHubData';
 import './PlatformHub.css';
 
@@ -514,11 +525,112 @@ export function PlatformLanding({ headingRef }) {
   );
 }
 
-const UPCOMING_TOOL_ICONS = {
-  bookmark: FaBookmark,
+const READER_TOOL_ICONS = {
+  notes: FaStickyNote,
   tasks: FaTasks,
+  bookmark: FaBookmark,
   calculator: FaCalculator,
+  'check-square': FaCheckSquare,
 };
+
+const AVAILABLE_READER_TOOL_IDS = new Set(
+  READER_TOOL_CATALOG.filter(tool => tool.available).map(tool => tool.id)
+);
+
+const DEFAULT_PINNED_READER_TOOLS = READER_TOOL_CATALOG
+  .filter(tool => tool.available && tool.defaultPinned)
+  .map(tool => tool.id);
+
+function createDefaultReaderTasks() {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'task-welcome-1',
+      title: 'Confirm published control totals against prior snapshot',
+      source: 'Publishing Portal',
+      priority: 'high',
+      owner: 'Finance Review',
+      done: false,
+      createdAt: now,
+    },
+    {
+      id: 'task-welcome-2',
+      title: 'Trace flagged ledger line items back to source pages',
+      source: 'Slipstream',
+      priority: 'normal',
+      owner: 'Source Audit',
+      done: false,
+      createdAt: now,
+    },
+  ];
+}
+
+function getSafeReaderActor(actorId) {
+  return String(actorId || 'reader').replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function getReaderTasksStorageKey(actorId) {
+  return `${READER_TASKS_STORAGE_PREFIX}${getSafeReaderActor(actorId)}`;
+}
+
+function loadReaderTasks(actorId) {
+  try {
+    const raw = localStorage.getItem(getReaderTasksStorageKey(actorId));
+    if (!raw) return createDefaultReaderTasks();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return createDefaultReaderTasks();
+    return parsed.filter(item => item && typeof item.id === 'string' && typeof item.title === 'string');
+  } catch {
+    return createDefaultReaderTasks();
+  }
+}
+
+function saveReaderTasks(actorId, tasks) {
+  try {
+    localStorage.setItem(getReaderTasksStorageKey(actorId), JSON.stringify(tasks));
+  } catch {
+    // Ignore storage quota or restricted-mode errors gracefully.
+  }
+}
+
+function getReaderToolPrefsStorageKey(actorId) {
+  return `${READER_TOOL_PREFS_STORAGE_PREFIX}${getSafeReaderActor(actorId)}`;
+}
+
+function loadReaderToolPrefs(actorId) {
+  const fallback = {
+    collapsed: false,
+    activeToolId: 'notes',
+    pinnedToolIds: DEFAULT_PINNED_READER_TOOLS,
+  };
+  try {
+    const raw = localStorage.getItem(getReaderToolPrefsStorageKey(actorId));
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return fallback;
+    const pinnedToolIds = Array.isArray(parsed.pinnedToolIds)
+      ? parsed.pinnedToolIds.filter(id => AVAILABLE_READER_TOOL_IDS.has(id))
+      : DEFAULT_PINNED_READER_TOOLS;
+    const activeToolId = parsed.activeToolId === 'directory' || AVAILABLE_READER_TOOL_IDS.has(parsed.activeToolId)
+      ? parsed.activeToolId
+      : 'notes';
+    return {
+      collapsed: Boolean(parsed.collapsed),
+      activeToolId,
+      pinnedToolIds,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveReaderToolPrefs(actorId, prefs) {
+  try {
+    localStorage.setItem(getReaderToolPrefsStorageKey(actorId), JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota or restricted-mode errors gracefully.
+  }
+}
 
 function createDefaultReaderNote() {
   const now = new Date().toISOString();
@@ -822,16 +934,9 @@ function ReaderNotesPanel({
   };
 
   return (
-    <section className="reader-notes" aria-labelledby="reader-notes-heading">
-      <div className="reader-notes__header">
-        <div className="reader-notes__title-group">
-          <span className="reader-tools__kicker">
-            <span className="reader-tools__kicker-rule" aria-hidden="true" />
-            Workspace Tool
-          </span>
-          <h2 id="reader-notes-heading">Working Notes</h2>
-        </div>
-
+    <section className="reader-notes" aria-label="Working Notes">
+      <div className="reader-notes__bar">
+        <span className="reader-notes__count">{orderedNotes.length} {orderedNotes.length === 1 ? 'note' : 'notes'}</span>
         <button type="button" className="reader-notes__new-btn" onClick={handleCreate}>
           <FaPlus aria-hidden="true" />
           <span>New note</span>
@@ -960,6 +1065,350 @@ function ReaderNotesPanel({
   );
 }
 
+function ReaderTasksPanel({
+  tasks,
+  onAddTask,
+  onToggleTask,
+  onDeleteTask,
+  onClearCompleted,
+}) {
+  const [title, setTitle] = useState('');
+  const [source, setSource] = useState(READER_TASK_SOURCES[0]);
+  const [priority, setPriority] = useState('normal');
+  const [owner, setOwner] = useState('');
+  const [filter, setFilter] = useState('open');
+  const [copiedSummary, setCopiedSummary] = useState(false);
+
+  const titleInputId = useId();
+  const sourceId = useId();
+  const priorityId = useId();
+  const ownerId = useId();
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+  }, []);
+
+  const openTasks = useMemo(() => tasks.filter(item => !item.done), [tasks]);
+  const doneTasks = useMemo(() => tasks.filter(item => item.done), [tasks]);
+  const visibleTasks = filter === 'open' ? openTasks : filter === 'done' ? doneTasks : tasks;
+
+  const handleSubmit = (event) => {
+    event.preventDefault();
+    const cleanedTitle = title.trim();
+    if (!cleanedTitle) return;
+    onAddTask({
+      title: cleanedTitle,
+      source,
+      priority,
+      owner: owner.trim(),
+    });
+    setTitle('');
+    setOwner('');
+    if (filter === 'done') setFilter('open');
+  };
+
+  const handleCopyOpen = async () => {
+    if (openTasks.length === 0) return;
+    const lines = openTasks.map(item => {
+      const refText = item.owner ? ` · ${item.owner}` : '';
+      return `[ ] (${item.priority.toUpperCase()}) ${item.title} — ${item.source}${refText}`;
+    });
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(lines.join('\n'));
+      }
+      setCopiedSummary(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedSummary(false), 1800);
+    } catch {
+      // Ignore clipboard permission denials cleanly.
+    }
+  };
+
+  return (
+    <section className="reader-tasks" aria-label="Follow-Up Tracker">
+      <form className="reader-tasks__composer" onSubmit={handleSubmit}>
+        <label htmlFor={titleInputId} className="reader-sr-only">Follow-up item</label>
+        <input
+          id={titleInputId}
+          type="text"
+          className="reader-tasks__input"
+          value={title}
+          placeholder="Add a review follow-up or sign-off..."
+          onChange={event => setTitle(event.target.value)}
+        />
+
+        <div className="reader-tasks__composer-row">
+          <label htmlFor={sourceId} className="reader-sr-only">Follow-up source</label>
+          <select
+            id={sourceId}
+            className="reader-tasks__select"
+            value={source}
+            onChange={event => setSource(event.target.value)}
+          >
+            {READER_TASK_SOURCES.map(option => (
+              <option key={option} value={option}>{option}</option>
+            ))}
+          </select>
+
+          <label htmlFor={priorityId} className="reader-sr-only">Follow-up priority</label>
+          <select
+            id={priorityId}
+            className="reader-tasks__select"
+            value={priority}
+            onChange={event => setPriority(event.target.value)}
+          >
+            {READER_TASK_PRIORITIES.map(option => (
+              <option key={option.id} value={option.id}>{option.label}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="reader-tasks__composer-footer">
+          <label htmlFor={ownerId} className="reader-sr-only">Owner or reference</label>
+          <input
+            id={ownerId}
+            type="text"
+            className="reader-tasks__owner-input"
+            value={owner}
+            placeholder="Owner or ref (optional)"
+            onChange={event => setOwner(event.target.value)}
+          />
+          <button type="submit" className="reader-tasks__add-btn" disabled={!title.trim()}>
+            <FaPlus aria-hidden="true" />
+            <span>Add</span>
+          </button>
+        </div>
+      </form>
+
+      <div className="reader-tasks__bar">
+        <div className="reader-tasks__filters" role="group" aria-label="Filter follow-ups">
+          {[
+            { id: 'open', label: `Open (${openTasks.length})` },
+            { id: 'done', label: `Done (${doneTasks.length})` },
+            { id: 'all', label: `All (${tasks.length})` },
+          ].map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`reader-tasks__filter-btn ${filter === tab.id ? 'is-active' : ''}`}
+              aria-pressed={filter === tab.id}
+              onClick={() => setFilter(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="reader-tasks__bar-actions">
+          {openTasks.length > 0 && (
+            <button
+              type="button"
+              className="reader-tasks__text-btn"
+              onClick={handleCopyOpen}
+            >
+              {copiedSummary ? 'Copied' : 'Copy open'}
+            </button>
+          )}
+          {doneTasks.length > 0 && (
+            <button
+              type="button"
+              className="reader-tasks__text-btn"
+              onClick={onClearCompleted}
+            >
+              Clear done
+            </button>
+          )}
+        </div>
+      </div>
+
+      {visibleTasks.length > 0 ? (
+        <ul className="reader-tasks__list">
+          {visibleTasks.map(task => (
+            <li
+              key={task.id}
+              className={`reader-tasks__item reader-tasks__item--${task.priority} ${task.done ? 'is-done' : ''}`}
+            >
+              <button
+                type="button"
+                className="reader-tasks__check"
+                aria-pressed={Boolean(task.done)}
+                aria-label={task.done ? `Mark ${task.title} open` : `Mark ${task.title} complete`}
+                onClick={() => onToggleTask(task.id)}
+              >
+                {task.done ? <FaCheckSquare aria-hidden="true" /> : <FaRegSquare aria-hidden="true" />}
+              </button>
+
+              <div className="reader-tasks__copy">
+                <span className="reader-tasks__title">{task.title}</span>
+                <span className="reader-tasks__meta">
+                  {task.source}
+                  {' · '}
+                  <span className={`reader-tasks__priority reader-tasks__priority--${task.priority}`}>
+                    {task.priority}
+                  </span>
+                  {task.owner ? ` · ${task.owner}` : ''}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                className="reader-notes__icon-btn reader-notes__icon-btn--danger"
+                aria-label={`Delete ${task.title}`}
+                title="Delete follow-up"
+                onClick={() => onDeleteTask(task.id)}
+              >
+                <FaTrashAlt aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="reader-tasks__empty">
+          <p>
+            {filter === 'done'
+              ? 'No completed follow-ups yet.'
+              : 'All clear. Add a follow-up item above to track report checks or sign-offs.'}
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ReaderToolDirectory({
+  pinnedToolIds,
+  activeToolCounts,
+  onOpenTool,
+  onTogglePinTool,
+}) {
+  const [query, setQuery] = useState('');
+  const searchId = useId();
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const matches = (tool) => {
+    if (!normalizedQuery) return true;
+    return (
+      tool.title.toLowerCase().includes(normalizedQuery)
+      || tool.description.toLowerCase().includes(normalizedQuery)
+      || tool.category.toLowerCase().includes(normalizedQuery)
+    );
+  };
+
+  const activeTools = READER_TOOL_CATALOG.filter(tool => tool.available && matches(tool));
+  const upcomingTools = READER_TOOL_CATALOG.filter(tool => !tool.available && matches(tool));
+
+  return (
+    <section className="reader-directory" aria-label="Tool Directory">
+      <p className="reader-directory__intro">
+        Open any tool below or pin your favorites to the dock rail to keep the sidebar focused.
+      </p>
+
+      <div className="reader-directory__search">
+        <FaSearch className="reader-directory__search-icon" aria-hidden="true" />
+        <label htmlFor={searchId} className="reader-sr-only">Filter workspace tools</label>
+        <input
+          id={searchId}
+          type="search"
+          className="reader-directory__search-input"
+          value={query}
+          placeholder="Filter tools by name or category..."
+          onChange={event => setQuery(event.target.value)}
+        />
+      </div>
+
+      <div className="reader-directory__group">
+        <div className="reader-directory__group-head">
+          <h3>Available Tools</h3>
+          <span>{activeTools.length} active</span>
+        </div>
+
+        {activeTools.length > 0 ? (
+          <ul className="reader-directory__list">
+            {activeTools.map(tool => {
+              const Icon = READER_TOOL_ICONS[tool.iconKey] || FaStickyNote;
+              const pinned = pinnedToolIds.includes(tool.id);
+              const countText = activeToolCounts[tool.id];
+              return (
+                <li key={tool.id} className="reader-directory__item">
+                  <div className="reader-directory__item-top">
+                    <div className="reader-directory__identity">
+                      <span className="reader-directory__icon reader-directory__icon--active" aria-hidden="true">
+                        <Icon />
+                      </span>
+                      <div className="reader-directory__titles">
+                        <h4>{tool.title}</h4>
+                        <span className="reader-directory__cat">
+                          {tool.category}{countText ? ` · ${countText}` : ''}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="reader-directory__controls">
+                      <button
+                        type="button"
+                        className={`reader-notes__icon-btn ${pinned ? 'is-pinned' : ''}`}
+                        aria-pressed={pinned}
+                        aria-label={pinned ? `Unpin ${tool.title} from dock` : `Pin ${tool.title} to dock`}
+                        title={pinned ? 'Pinned to dock' : 'Pin to dock'}
+                        onClick={() => onTogglePinTool(tool.id)}
+                      >
+                        <FaThumbtack aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="reader-directory__open-btn"
+                        onClick={() => onOpenTool(tool.id)}
+                      >
+                        Open
+                      </button>
+                    </div>
+                  </div>
+                  <p className="reader-directory__desc">{tool.description}</p>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="reader-directory__empty">No active tools match “{query}”.</p>
+        )}
+      </div>
+
+      <div className="reader-directory__group">
+        <div className="reader-directory__group-head">
+          <h3>Upcoming Tools</h3>
+          <span>Planned</span>
+        </div>
+
+        {upcomingTools.length > 0 ? (
+          <ul className="reader-upcoming__list">
+            {upcomingTools.map(tool => {
+              const Icon = READER_TOOL_ICONS[tool.iconKey] || FaBookmark;
+              return (
+                <li key={tool.id} className="reader-upcoming__item">
+                  <span className="reader-upcoming__icon" aria-hidden="true">
+                    <Icon />
+                  </span>
+                  <div className="reader-upcoming__copy">
+                    <div className="reader-upcoming__row">
+                      <h4>{tool.title}</h4>
+                      <span className="reader-upcoming__status">{tool.category} · Planned</span>
+                    </div>
+                    <p>{tool.description}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="reader-directory__empty">No upcoming tools match “{query}”.</p>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function ReaderWorkspace({ session, companionApps, links, hubId, headingRef }) {
   const actorId = session?.actor_id || 'user';
   const tenantId = session?.tenant_id || 'Local workspace';
@@ -969,17 +1418,29 @@ function ReaderWorkspace({ session, companionApps, links, hubId, headingRef }) {
     const initial = sortReaderNotes(loadReaderNotes(actorId));
     return initial[0]?.id || null;
   });
+  const [tasks, setTasks] = useState(() => loadReaderTasks(actorId));
+  const [toolPrefs, setToolPrefs] = useState(() => loadReaderToolPrefs(actorId));
 
   useEffect(() => {
-    const loaded = loadReaderNotes(actorId);
-    const ordered = sortReaderNotes(loaded);
-    setNotes(loaded);
-    setActiveNoteId(ordered[0]?.id || null);
+    const loadedNotes = loadReaderNotes(actorId);
+    const orderedNotes = sortReaderNotes(loadedNotes);
+    setNotes(loadedNotes);
+    setActiveNoteId(orderedNotes[0]?.id || null);
+    setTasks(loadReaderTasks(actorId));
+    setToolPrefs(loadReaderToolPrefs(actorId));
   }, [actorId]);
 
   useEffect(() => {
     saveReaderNotes(actorId, notes);
   }, [actorId, notes]);
+
+  useEffect(() => {
+    saveReaderTasks(actorId, tasks);
+  }, [actorId, tasks]);
+
+  useEffect(() => {
+    saveReaderToolPrefs(actorId, toolPrefs);
+  }, [actorId, toolPrefs]);
 
   const handleCreateNote = () => {
     const now = new Date().toISOString();
@@ -1002,7 +1463,7 @@ function ReaderWorkspace({ session, companionApps, links, hubId, headingRef }) {
     )));
   };
 
-  const handleTogglePin = (noteId) => {
+  const handleTogglePinNote = (noteId) => {
     setNotes(prev => prev.map(item => (
       item.id === noteId ? { ...item, pinned: !item.pinned } : item
     )));
@@ -1019,10 +1480,87 @@ function ReaderWorkspace({ session, companionApps, links, hubId, headingRef }) {
     });
   };
 
+  const handleAddTask = ({ title, source, priority, owner }) => {
+    const nextTask = {
+      id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      source,
+      priority,
+      owner,
+      done: false,
+      createdAt: new Date().toISOString(),
+    };
+    setTasks(prev => [nextTask, ...prev]);
+  };
+
+  const handleToggleTask = (taskId) => {
+    setTasks(prev => prev.map(item => (
+      item.id === taskId ? { ...item, done: !item.done } : item
+    )));
+  };
+
+  const handleDeleteTask = (taskId) => {
+    setTasks(prev => prev.filter(item => item.id !== taskId));
+  };
+
+  const handleClearCompletedTasks = () => {
+    setTasks(prev => prev.filter(item => !item.done));
+  };
+
+  const handleToggleCollapse = () => {
+    setToolPrefs(prev => ({ ...prev, collapsed: !prev.collapsed }));
+  };
+
+  const handleSelectDockTool = (toolId) => {
+    setToolPrefs(prev => {
+      if (!prev.collapsed && prev.activeToolId === toolId) {
+        return { ...prev, collapsed: true };
+      }
+      return { ...prev, collapsed: false, activeToolId: toolId };
+    });
+  };
+
+  const handleOpenToolFromDirectory = (toolId) => {
+    setToolPrefs(prev => ({ ...prev, collapsed: false, activeToolId: toolId }));
+  };
+
+  const handleTogglePinTool = (toolId) => {
+    setToolPrefs(prev => {
+      const exists = prev.pinnedToolIds.includes(toolId);
+      const nextPinned = exists
+        ? prev.pinnedToolIds.filter(id => id !== toolId)
+        : [...prev.pinnedToolIds, toolId];
+      return { ...prev, pinnedToolIds: nextPinned };
+    });
+  };
+
   const enabledAppsCount = companionApps.filter(app => app.localLaunch && links[app.id]).length;
+  const openTasksCount = tasks.filter(item => !item.done).length;
+  const pinnedTools = READER_TOOL_CATALOG.filter(
+    tool => tool.available && toolPrefs.pinnedToolIds.includes(tool.id)
+  );
+  const activeToolMeta = READER_TOOL_CATALOG.find(tool => tool.id === toolPrefs.activeToolId);
+  const drawerHeading = toolPrefs.activeToolId === 'directory'
+    ? 'Tool Directory'
+    : activeToolMeta?.title || 'Working Notes';
+  const drawerKicker = toolPrefs.activeToolId === 'directory'
+    ? 'Organize Tools'
+    : activeToolMeta?.category || 'Workspace Tool';
+
+  const activeToolCounts = {
+    notes: `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`,
+    tasks: `${openTasksCount} open`,
+  };
+  const railBadgeCount = {
+    notes: notes.length,
+    tasks: openTasksCount,
+  };
 
   return (
-    <div className="reader-workspace">
+    <div
+      className="reader-workspace"
+      data-tools-collapsed={toolPrefs.collapsed ? '' : undefined}
+    >
       <div className="reader-workspace__stage">
         <section className="reader-hero" aria-label="Account overview">
           <p className="reader-hero__eyebrow">
@@ -1033,7 +1571,7 @@ function ReaderWorkspace({ session, companionApps, links, hubId, headingRef }) {
             Datastream
           </h1>
           <p className="reader-hero__lead">
-            Open documents in Slipstream or read the reports shared with you in Publishing Portal. Keep structured working notes alongside your review session.
+            Open documents in Slipstream or read the reports shared with you in Publishing Portal. Keep structured working notes and review follow-ups in the collapsible side dock.
           </p>
 
           <dl className="reader-ledger" aria-label="Session summary">
@@ -1054,8 +1592,8 @@ function ReaderWorkspace({ session, companionApps, links, hubId, headingRef }) {
               <dd>{enabledAppsCount} of {companionApps.length}</dd>
             </div>
             <div className="reader-ledger__item">
-              <dt>Saved notes</dt>
-              <dd>{notes.length}</dd>
+              <dt>Notes · Open</dt>
+              <dd>{notes.length} · {openTasksCount}</dd>
             </div>
           </dl>
         </section>
@@ -1128,43 +1666,122 @@ function ReaderWorkspace({ session, companionApps, links, hubId, headingRef }) {
         <ReaderReviewGraphic />
       </div>
 
-      <aside className="reader-tools" aria-label="Workspace tools">
-        <ReaderNotesPanel
-          notes={notes}
-          activeNoteId={activeNoteId}
-          onSelectNote={setActiveNoteId}
-          onCreateNote={handleCreateNote}
-          onUpdateNote={handleUpdateNote}
-          onTogglePin={handleTogglePin}
-          onDeleteNote={handleDeleteNote}
-        />
+      {/* Collapsible Side Tool Dock + Organized Activity Rail */}
+      <aside
+        className="reader-tools"
+        data-collapsed={toolPrefs.collapsed ? '' : undefined}
+        aria-label="Workspace tools"
+      >
+        {!toolPrefs.collapsed && (
+          <div className="reader-tools__drawer">
+            <div className="reader-tools__drawer-head">
+              <div className="reader-tools__title-group">
+                <span className="reader-tools__kicker">
+                  <span className="reader-tools__kicker-rule" aria-hidden="true" />
+                  {drawerKicker}
+                </span>
+                <h2>{drawerHeading}</h2>
+              </div>
 
-        <section className="reader-upcoming" aria-labelledby="reader-upcoming-heading">
-          <div className="reader-upcoming__head">
-            <h2 id="reader-upcoming-heading">Upcoming Tools</h2>
-            <span className="reader-upcoming__meta">Planned</span>
+              <button
+                type="button"
+                className="reader-tools__collapse-btn"
+                onClick={handleToggleCollapse}
+                aria-label="Hide tool panel"
+                title="Hide tool panel"
+              >
+                <FaChevronRight aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="reader-tools__drawer-body">
+              {toolPrefs.activeToolId === 'notes' && (
+                <ReaderNotesPanel
+                  notes={notes}
+                  activeNoteId={activeNoteId}
+                  onSelectNote={setActiveNoteId}
+                  onCreateNote={handleCreateNote}
+                  onUpdateNote={handleUpdateNote}
+                  onTogglePin={handleTogglePinNote}
+                  onDeleteNote={handleDeleteNote}
+                />
+              )}
+
+              {toolPrefs.activeToolId === 'tasks' && (
+                <ReaderTasksPanel
+                  tasks={tasks}
+                  onAddTask={handleAddTask}
+                  onToggleTask={handleToggleTask}
+                  onDeleteTask={handleDeleteTask}
+                  onClearCompleted={handleClearCompletedTasks}
+                />
+              )}
+
+              {toolPrefs.activeToolId === 'directory' && (
+                <ReaderToolDirectory
+                  pinnedToolIds={toolPrefs.pinnedToolIds}
+                  activeToolCounts={activeToolCounts}
+                  onOpenTool={handleOpenToolFromDirectory}
+                  onTogglePinTool={handleTogglePinTool}
+                />
+              )}
+            </div>
           </div>
+        )}
 
-          <ul className="reader-upcoming__list">
-            {READER_UPCOMING_TOOLS.map(tool => {
-              const Icon = UPCOMING_TOOL_ICONS[tool.iconKey] || FaBookmark;
+        <nav className="reader-tools__rail" aria-label="Tool dock">
+          <button
+            type="button"
+            className="reader-rail__toggle"
+            aria-expanded={!toolPrefs.collapsed}
+            aria-label={toolPrefs.collapsed ? 'Expand workspace tools' : 'Collapse workspace tools'}
+            title={toolPrefs.collapsed ? 'Expand tools sidebar' : 'Collapse tools sidebar'}
+            onClick={handleToggleCollapse}
+          >
+            {toolPrefs.collapsed ? <FaChevronLeft aria-hidden="true" /> : <FaChevronRight aria-hidden="true" />}
+          </button>
+
+          <span className="reader-rail__sep" aria-hidden="true" />
+
+          <div className="reader-rail__tools">
+            {pinnedTools.map(tool => {
+              const Icon = READER_TOOL_ICONS[tool.iconKey] || FaStickyNote;
+              const isSelected = !toolPrefs.collapsed && toolPrefs.activeToolId === tool.id;
+              const badge = railBadgeCount[tool.id];
               return (
-                <li key={tool.id} className="reader-upcoming__item">
-                  <span className="reader-upcoming__icon" aria-hidden="true">
-                    <Icon />
-                  </span>
-                  <div className="reader-upcoming__copy">
-                    <div className="reader-upcoming__row">
-                      <h3>{tool.title}</h3>
-                      <span className="reader-upcoming__status">Planned</span>
-                    </div>
-                    <p>{tool.description}</p>
-                  </div>
-                </li>
+                <button
+                  key={tool.id}
+                  type="button"
+                  className={`reader-rail__btn ${isSelected ? 'is-active' : ''}`}
+                  aria-pressed={isSelected}
+                  aria-label={tool.title}
+                  title={tool.title}
+                  onClick={() => handleSelectDockTool(tool.id)}
+                >
+                  <Icon aria-hidden="true" />
+                  <span className="reader-rail__btn-label">{tool.shortLabel}</span>
+                  {badge > 0 && (
+                    <span className="reader-rail__count" aria-hidden="true">{badge}</span>
+                  )}
+                </button>
               );
             })}
-          </ul>
-        </section>
+          </div>
+
+          <span className="reader-rail__sep reader-rail__sep--bottom" aria-hidden="true" />
+
+          <button
+            type="button"
+            className={`reader-rail__btn reader-rail__btn--directory ${!toolPrefs.collapsed && toolPrefs.activeToolId === 'directory' ? 'is-active' : ''}`}
+            aria-pressed={!toolPrefs.collapsed && toolPrefs.activeToolId === 'directory'}
+            aria-label="Tool Directory"
+            title="Organize & browse tools"
+            onClick={() => handleSelectDockTool('directory')}
+          >
+            <FaThLarge aria-hidden="true" />
+            <span className="reader-rail__btn-label">All tools</span>
+          </button>
+        </nav>
       </aside>
     </div>
   );
