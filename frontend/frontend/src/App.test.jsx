@@ -168,6 +168,43 @@ test('the reader sees only the two permitted apps and a Devstream bookmark retur
   expect(screen.queryByRole('banner', { name: 'Devstream' })).not.toBeInTheDocument();
 });
 
+test('the reader workspace provides persistent working notes and upcoming tool placeholders without affecting dev hub', async () => {
+  global.fetch.mockResolvedValue(sessionResponse('user'));
+  const { unmount } = await renderApp('/');
+
+  const toolsRail = within(screen.getByRole('complementary', { name: 'Workspace tools' }));
+  expect(screen.getByRole('region', { name: 'Document and report structure overview' })).toBeVisible();
+  expect(toolsRail.getByRole('heading', { name: 'Working Notes' })).toBeVisible();
+  expect(toolsRail.getByRole('heading', { name: 'Upcoming Tools' })).toBeVisible();
+  expect(toolsRail.getByText('Report Bookmarks')).toBeVisible();
+  expect(toolsRail.getByText('Follow-Up Tracker')).toBeVisible();
+  expect(toolsRail.getByText('Variance Calculator')).toBeVisible();
+
+  // Create a new working note, edit it, and verify persistence across reload
+  fireEvent.click(toolsRail.getByRole('button', { name: 'New note' }));
+  const titleInput = toolsRail.getByLabelText('Note title');
+  const categorySelect = toolsRail.getByLabelText('Note category');
+  const bodyInput = toolsRail.getByLabelText('Note content');
+
+  fireEvent.change(titleInput, { target: { value: 'Q4 Ledger Variance' } });
+  fireEvent.change(categorySelect, { target: { value: 'Document Check' } });
+  fireEvent.change(bodyInput, { target: { value: 'Verify credit CR-9061 on page 2.' } });
+
+  expect(toolsRail.getByRole('option', { name: /Q4 Ledger Variance/i })).toHaveAttribute('aria-selected', 'true');
+  expect(localStorage.getItem('datastream_reader_notes_v1_user')).toContain('Q4 Ledger Variance');
+
+  // Re-mount as reader and confirm the note persisted
+  unmount();
+  await renderApp('/');
+  const reloadedRail = within(screen.getByRole('complementary', { name: 'Workspace tools' }));
+  expect(reloadedRail.getByRole('option', { name: /Q4 Ledger Variance/i })).toBeVisible();
+
+  // Delete the custom note
+  fireEvent.click(reloadedRail.getByRole('option', { name: /Q4 Ledger Variance/i }));
+  fireEvent.click(reloadedRail.getByRole('button', { name: 'Delete note' }));
+  expect(reloadedRail.queryByRole('option', { name: /Q4 Ledger Variance/i })).not.toBeInTheDocument();
+});
+
 test.each([
   ['dev', 'Publisher', 4],
   ['user', 'Reader', 2],

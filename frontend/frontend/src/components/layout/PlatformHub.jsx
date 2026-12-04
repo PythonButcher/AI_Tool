@@ -1,11 +1,14 @@
-import React, { useContext, useEffect, useId, useRef, useState } from 'react';
+import React, { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   FaArrowRight,
   FaBell,
+  FaBookmark,
   FaBookOpen,
   FaBrain,
+  FaCalculator,
   FaChartBar,
   FaCheck,
+  FaClipboard,
   FaCompass,
   FaCubes,
   FaExternalLinkSquareAlt,
@@ -13,11 +16,15 @@ import {
   FaLightbulb,
   FaLock,
   FaMoon,
+  FaPlus,
   FaProjectDiagram,
   FaRegFileAlt,
   FaShieldAlt,
   FaSun,
+  FaTasks,
+  FaThumbtack,
   FaTimes,
+  FaTrashAlt,
   FaUserCircle,
 } from 'react-icons/fa';
 import { ThemeContext } from '../../context/ThemeContext';
@@ -31,6 +38,12 @@ import {
   HUB_PALETTE_STORAGE_KEY,
   PLATFORM_APPLICATIONS,
   PLATFORM_VISUALS,
+  READER_APP_SPECS,
+  READER_ARCHITECTURE_SPECS,
+  READER_NOTE_CATEGORIES,
+  READER_NOTES_STORAGE_PREFIX,
+  READER_REPORT_ROWS,
+  READER_UPCOMING_TOOLS,
 } from './platformHubData';
 import './PlatformHub.css';
 
@@ -398,6 +411,662 @@ export function PlatformLanding({ headingRef }) {
   );
 }
 
+const UPCOMING_TOOL_ICONS = {
+  bookmark: FaBookmark,
+  tasks: FaTasks,
+  calculator: FaCalculator,
+};
+
+function createDefaultReaderNote() {
+  const now = new Date().toISOString();
+  return {
+    id: 'note-welcome',
+    title: 'Review checklist',
+    category: 'Report Review',
+    body: [
+      '- Compare published totals in Publishing Portal against prior period snapshots.',
+      '- Cross-check flagged line items and source pages inside Slipstream.',
+      '- Capture follow-up questions here before sending feedback to the report owner.',
+    ].join('\n'),
+    pinned: true,
+    updatedAt: now,
+  };
+}
+
+function getReaderNotesStorageKey(actorId) {
+  const safeActor = String(actorId || 'reader').replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `${READER_NOTES_STORAGE_PREFIX}${safeActor}`;
+}
+
+function loadReaderNotes(actorId) {
+  try {
+    const raw = localStorage.getItem(getReaderNotesStorageKey(actorId));
+    if (!raw) return [createDefaultReaderNote()];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [createDefaultReaderNote()];
+    return parsed.filter(
+      item => item && typeof item.id === 'string' && typeof item.title === 'string' && typeof item.body === 'string'
+    );
+  } catch {
+    return [createDefaultReaderNote()];
+  }
+}
+
+function saveReaderNotes(actorId, notes) {
+  try {
+    localStorage.setItem(getReaderNotesStorageKey(actorId), JSON.stringify(notes));
+  } catch {
+    // Ignore storage quota or restricted-mode errors gracefully.
+  }
+}
+
+function sortReaderNotes(notes) {
+  return [...notes].sort((a, b) => {
+    if (Boolean(a.pinned) !== Boolean(b.pinned)) {
+      return a.pinned ? -1 : 1;
+    }
+    return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+  });
+}
+
+function formatReaderNoteTime(isoString) {
+  if (!isoString) return 'Just now';
+  try {
+    const date = new Date(isoString);
+    if (Number.isNaN(date.getTime())) return 'Just now';
+    return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  } catch {
+    return 'Just now';
+  }
+}
+
+function countNoteWords(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
+}
+
+function ReaderReviewGraphic() {
+  const svgUid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const docWashId = `${svgUid}-doc-wash`;
+  const reportWashId = `${svgUid}-report-wash`;
+  const highlightGradId = `${svgUid}-highlight`;
+  const traceGradId = `${svgUid}-trace`;
+
+  return (
+    <section className="reader-specimen" aria-label="Document and report structure overview">
+      <div className="reader-specimen__head">
+        <span className="reader-specimen__title">Document &amp; Report Preview</span>
+        <div className="reader-specimen__legend" aria-hidden="true">
+          <span className="reader-specimen__legend-item">
+            <span className="reader-specimen__legend-rule reader-specimen__legend-rule--secondary" />
+            Source excerpt
+          </span>
+          <span className="reader-specimen__legend-item">
+            <span className="reader-specimen__legend-rule reader-specimen__legend-rule--primary" />
+            Reconciled report row
+          </span>
+        </div>
+      </div>
+
+      <svg
+        className="reader-specimen__svg"
+        viewBox="0 0 600 208"
+        role="presentation"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <defs>
+          <linearGradient id={docWashId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--hub-accent-2)" stopOpacity="0.1" />
+            <stop offset="100%" stopColor="var(--hub-accent-2)" stopOpacity="0.015" />
+          </linearGradient>
+          <linearGradient id={reportWashId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--hub-accent)" stopOpacity="0.09" />
+            <stop offset="100%" stopColor="var(--hub-accent)" stopOpacity="0.015" />
+          </linearGradient>
+          <linearGradient id={highlightGradId} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="var(--hub-accent)" stopOpacity="0.16" />
+            <stop offset="100%" stopColor="var(--hub-accent)" stopOpacity="0.04" />
+          </linearGradient>
+          <linearGradient id={traceGradId} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="var(--hub-accent-2)" stopOpacity="0.85" />
+            <stop offset="100%" stopColor="var(--hub-accent)" stopOpacity="0.95" />
+          </linearGradient>
+        </defs>
+
+        {/* Left Multi-Page Source Document (Slipstream style) */}
+        <g className="reader-specimen__doc">
+          {/* Subtle second backing page */}
+          <rect x="18" y="18" width="186" height="176" rx="2" className="reader-specimen__sheet-back" />
+          {/* Primary document page */}
+          <rect x="10" y="10" width="186" height="176" rx="2" className="reader-specimen__sheet" />
+          <rect x="10" y="10" width="186" height="176" rx="2" fill={`url(#${docWashId})`} />
+          {/* Crisp top accent rule */}
+          <rect x="10" y="10" width="186" height="2.5" fill="var(--hub-accent-2)" />
+
+          {/* Document Header Metadata */}
+          <text x="24" y="30" className="reader-specimen__kicker-secondary">SOURCE DOCUMENT</text>
+          <text x="182" y="30" textAnchor="end" className="reader-specimen__meta-mono">PAGE 02</text>
+          <line x1="24" y1="38" x2="182" y2="38" className="reader-specimen__rule" />
+
+          {/* Document Title & Body Skeleton Lines */}
+          <rect x="24" y="48" width="94" height="6" rx="1" className="reader-specimen__text-strong" />
+          <rect x="24" y="61" width="142" height="3.5" rx="0.5" className="reader-specimen__text-muted" />
+          <rect x="24" y="70" width="124" height="3.5" rx="0.5" className="reader-specimen__text-muted" />
+          <rect x="24" y="79" width="136" height="3.5" rx="0.5" className="reader-specimen__text-muted" />
+
+          {/* Highlighted Source Evidence Passage */}
+          <rect x="20" y="92" width="166" height="34" rx="1" className="reader-specimen__excerpt-bg" />
+          <rect x="20" y="92" width="2.5" height="34" fill="var(--hub-accent-2)" />
+          <text x="30" y="105" className="reader-specimen__excerpt-label">LINE 14 · EXTRACTED ENTRY</text>
+          <rect x="30" y="112" width="108" height="4" rx="0.5" className="reader-specimen__excerpt-bar" />
+          <rect x="148" y="112" width="28" height="4" rx="0.5" className="reader-specimen__excerpt-bar-strong" />
+
+          {/* Lower Document Lines */}
+          <rect x="24" y="137" width="130" height="3.5" rx="0.5" className="reader-specimen__text-muted" />
+          <rect x="24" y="146" width="112" height="3.5" rx="0.5" className="reader-specimen__text-muted" />
+
+          {/* Footer Verification Stamp Line */}
+          <line x1="24" y1="162" x2="182" y2="162" className="reader-specimen__rule" />
+          <rect x="24" y="170" width="5" height="5" fill="var(--hub-accent-2)" />
+          <text x="35" y="175.5" className="reader-specimen__footer-label">SOURCE PAGE INDEXED</text>
+        </g>
+
+        {/* Precision Trace Conduit Connecting Source Excerpt to Published Report Row */}
+        <g className="reader-specimen__conduit">
+          <path
+            d="M 196 109 L 222 109 L 222 106 L 248 106"
+            fill="none"
+            stroke={`url(#${traceGradId})`}
+            strokeWidth="1.75"
+          />
+          <rect x="193" y="106" width="6" height="6" className="reader-specimen__node-secondary" />
+          <rect x="245" y="103" width="6" height="6" className="reader-specimen__node-primary" />
+          <text x="222" y="95" textAnchor="middle" className="reader-specimen__trace-tag">TRACE</text>
+        </g>
+
+        {/* Right Structured Published Report Sheet (Publishing Portal style) */}
+        <g className="reader-specimen__report">
+          <rect x="248" y="10" width="342" height="184" rx="2" className="reader-specimen__sheet" />
+          <rect x="248" y="10" width="342" height="184" rx="2" fill={`url(#${reportWashId})`} />
+          <rect x="248" y="10" width="342" height="2.5" fill="var(--hub-accent)" />
+
+          {/* Report Masthead */}
+          <text x="266" y="30" className="reader-specimen__kicker-primary">PUBLISHED REPORT SNAPSHOT</text>
+          <text x="572" y="30" textAnchor="end" className="reader-specimen__meta-mono">VERSIONED</text>
+
+          {/* Report Summary Strip */}
+          <line x1="266" y1="38" x2="572" y2="38" className="reader-specimen__rule" />
+          <text x="266" y="53" className="reader-specimen__col-head">LINE ITEM</text>
+          <text x="444" y="53" className="reader-specimen__col-head">SOURCE</text>
+          <text x="572" y="53" textAnchor="end" className="reader-specimen__col-head">AMOUNT</text>
+          <line x1="266" y1="60" x2="572" y2="60" className="reader-specimen__rule-strong" />
+
+          {/* Structured Tabular Rows */}
+          {READER_REPORT_ROWS.map((row, idx) => {
+            const rowTop = 64 + idx * 29;
+            const rowMid = rowTop + 17;
+            return (
+              <g key={row.id}>
+                {row.highlighted && (
+                  <>
+                    <rect
+                      x="258"
+                      y={rowTop}
+                      width="324"
+                      height="26"
+                      rx="1"
+                      fill={`url(#${highlightGradId})`}
+                    />
+                    <rect x="258" y={rowTop} width="2.5" height="26" fill="var(--hub-accent)" />
+                  </>
+                )}
+                <text
+                  x="266"
+                  y={rowMid}
+                  className={row.highlighted ? 'reader-specimen__row-label is-active' : 'reader-specimen__row-label'}
+                >
+                  {row.label}
+                </text>
+                <text
+                  x="444"
+                  y={rowMid}
+                  className={row.highlighted ? 'reader-specimen__row-ref is-active' : 'reader-specimen__row-ref'}
+                >
+                  {row.ref}
+                </text>
+                <rect
+                  x={572 - row.barWidth}
+                  y={rowMid - 6}
+                  width={row.barWidth}
+                  height="6"
+                  rx="1"
+                  className={row.highlighted ? 'reader-specimen__value-bar is-active' : 'reader-specimen__value-bar'}
+                />
+                {idx < READER_REPORT_ROWS.length - 1 && (
+                  <line x1="266" y1={rowTop + 28} x2="572" y2={rowTop + 28} className="reader-specimen__rule" />
+                )}
+              </g>
+            );
+          })}
+
+          {/* Accounting Double-Rule Total Band */}
+          <line x1="266" y1="154" x2="572" y2="154" className="reader-specimen__rule-strong" />
+          <text x="266" y="170" className="reader-specimen__total-label">RECONCILED CONTROL TOTAL</text>
+          <rect x="492" y="162" width="80" height="8" rx="1" className="reader-specimen__total-bar" />
+          <line x1="266" y1="179" x2="572" y2="179" className="reader-specimen__rule-strong" />
+          <line x1="266" y1="182" x2="572" y2="182" className="reader-specimen__rule" />
+        </g>
+      </svg>
+
+      <div className="reader-specimen__specs">
+        {READER_ARCHITECTURE_SPECS.map(spec => (
+          <div key={spec.label} className="reader-specimen__spec">
+            <span className="reader-specimen__spec-label">{spec.label}</span>
+            <span className="reader-specimen__spec-value">{spec.value}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ReaderNotesPanel({
+  notes,
+  activeNoteId,
+  onSelectNote,
+  onCreateNote,
+  onUpdateNote,
+  onTogglePin,
+  onDeleteNote,
+}) {
+  const [copiedId, setCopiedId] = useState(null);
+  const titleInputRef = useRef(null);
+  const copyTimerRef = useRef(null);
+  const titleId = useId();
+  const categoryId = useId();
+  const bodyId = useId();
+
+  const orderedNotes = useMemo(() => sortReaderNotes(notes), [notes]);
+  const activeNote = orderedNotes.find(item => item.id === activeNoteId) || orderedNotes[0] || null;
+
+  useEffect(() => () => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+  }, []);
+
+  const handleCreate = () => {
+    onCreateNote();
+    requestAnimationFrame(() => {
+      titleInputRef.current?.focus();
+      titleInputRef.current?.select();
+    });
+  };
+
+  const handleCopy = async () => {
+    if (!activeNote) return;
+    const formatted = `${activeNote.title || 'Untitled note'}\n[${activeNote.category}]\n\n${activeNote.body}`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(formatted);
+      }
+      setCopiedId(activeNote.id);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      // Ignore clipboard permission denials cleanly.
+    }
+  };
+
+  return (
+    <section className="reader-notes" aria-labelledby="reader-notes-heading">
+      <div className="reader-notes__header">
+        <div className="reader-notes__title-group">
+          <span className="reader-tools__kicker">
+            <span className="reader-tools__kicker-rule" aria-hidden="true" />
+            Workspace Tool
+          </span>
+          <h2 id="reader-notes-heading">Working Notes</h2>
+        </div>
+
+        <button type="button" className="reader-notes__new-btn" onClick={handleCreate}>
+          <FaPlus aria-hidden="true" />
+          <span>New note</span>
+        </button>
+      </div>
+
+      {orderedNotes.length > 0 && (
+        <div className="reader-notes__list" role="listbox" aria-label="Saved notes">
+          {orderedNotes.map(note => {
+            const selected = activeNote && note.id === activeNote.id;
+            return (
+              <button
+                key={note.id}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                className={`reader-notes__item ${selected ? 'is-active' : ''}`}
+                onClick={() => onSelectNote(note.id)}
+              >
+                <div className="reader-notes__item-top">
+                  <span className="reader-notes__item-title">
+                    {note.pinned && <FaThumbtack className="reader-notes__pin-mark" aria-hidden="true" />}
+                    {note.title.trim() || 'Untitled note'}
+                  </span>
+                  <span className="reader-notes__item-time">{formatReaderNoteTime(note.updatedAt)}</span>
+                </div>
+                <span className="reader-notes__item-meta">{note.category}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {activeNote ? (
+        <div className="reader-notes__editor">
+          <div className="reader-notes__editor-top">
+            <label htmlFor={titleId} className="reader-sr-only">Note title</label>
+            <input
+              id={titleId}
+              ref={titleInputRef}
+              type="text"
+              className="reader-notes__title-input"
+              value={activeNote.title}
+              placeholder="Note title"
+              onChange={event => onUpdateNote(activeNote.id, { title: event.target.value })}
+            />
+          </div>
+
+          <div className="reader-notes__toolbar">
+            <div className="reader-notes__category-wrap">
+              <label htmlFor={categoryId} className="reader-sr-only">Note category</label>
+              <select
+                id={categoryId}
+                className="reader-notes__category-select"
+                value={activeNote.category}
+                onChange={event => onUpdateNote(activeNote.id, { category: event.target.value })}
+              >
+                {READER_NOTE_CATEGORIES.map(category => (
+                  <option key={category} value={category}>{category}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="reader-notes__actions">
+              <button
+                type="button"
+                className={`reader-notes__icon-btn ${activeNote.pinned ? 'is-pinned' : ''}`}
+                aria-pressed={Boolean(activeNote.pinned)}
+                aria-label={activeNote.pinned ? 'Unpin note' : 'Pin note'}
+                title={activeNote.pinned ? 'Unpin note' : 'Pin note'}
+                onClick={() => onTogglePin(activeNote.id)}
+              >
+                <FaThumbtack aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                className="reader-notes__icon-btn"
+                aria-label="Copy note text"
+                title={copiedId === activeNote.id ? 'Copied' : 'Copy note'}
+                onClick={handleCopy}
+              >
+                {copiedId === activeNote.id ? <FaCheck aria-hidden="true" /> : <FaClipboard aria-hidden="true" />}
+              </button>
+
+              <button
+                type="button"
+                className="reader-notes__icon-btn reader-notes__icon-btn--danger"
+                aria-label="Delete note"
+                title="Delete note"
+                onClick={() => onDeleteNote(activeNote.id)}
+              >
+                <FaTrashAlt aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <label htmlFor={bodyId} className="reader-sr-only">Note content</label>
+          <textarea
+            id={bodyId}
+            className="reader-notes__textarea"
+            value={activeNote.body}
+            placeholder="Record report observations, figure checks, or follow-up questions..."
+            rows={7}
+            onChange={event => onUpdateNote(activeNote.id, { body: event.target.value })}
+          />
+
+          <div className="reader-notes__footer">
+            <span>{countNoteWords(activeNote.body)} words</span>
+            <span>
+              {copiedId === activeNote.id
+                ? 'Copied to clipboard'
+                : `Saved locally · ${formatReaderNoteTime(activeNote.updatedAt)}`}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="reader-notes__empty">
+          <p>No notes yet. Capture report observations, source references, or follow-ups for this session.</p>
+          <button type="button" className="reader-notes__empty-btn" onClick={handleCreate}>
+            <FaPlus aria-hidden="true" /> Create first note
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ReaderWorkspace({ session, companionApps, links, hubId, headingRef }) {
+  const actorId = session?.actor_id || 'user';
+  const tenantId = session?.tenant_id || 'Local workspace';
+
+  const [notes, setNotes] = useState(() => loadReaderNotes(actorId));
+  const [activeNoteId, setActiveNoteId] = useState(() => {
+    const initial = sortReaderNotes(loadReaderNotes(actorId));
+    return initial[0]?.id || null;
+  });
+
+  useEffect(() => {
+    const loaded = loadReaderNotes(actorId);
+    const ordered = sortReaderNotes(loaded);
+    setNotes(loaded);
+    setActiveNoteId(ordered[0]?.id || null);
+  }, [actorId]);
+
+  useEffect(() => {
+    saveReaderNotes(actorId, notes);
+  }, [actorId, notes]);
+
+  const handleCreateNote = () => {
+    const now = new Date().toISOString();
+    const nextNote = {
+      id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: 'Untitled note',
+      category: 'Report Review',
+      body: '',
+      pinned: false,
+      updatedAt: now,
+    };
+    setNotes(prev => [nextNote, ...prev]);
+    setActiveNoteId(nextNote.id);
+  };
+
+  const handleUpdateNote = (noteId, patch) => {
+    const now = new Date().toISOString();
+    setNotes(prev => prev.map(item => (
+      item.id === noteId ? { ...item, ...patch, updatedAt: now } : item
+    )));
+  };
+
+  const handleTogglePin = (noteId) => {
+    setNotes(prev => prev.map(item => (
+      item.id === noteId ? { ...item, pinned: !item.pinned } : item
+    )));
+  };
+
+  const handleDeleteNote = (noteId) => {
+    setNotes(prev => {
+      const remaining = prev.filter(item => item.id !== noteId);
+      if (activeNoteId === noteId) {
+        const nextOrdered = sortReaderNotes(remaining);
+        setActiveNoteId(nextOrdered[0]?.id || null);
+      }
+      return remaining;
+    });
+  };
+
+  const enabledAppsCount = companionApps.filter(app => app.localLaunch && links[app.id]).length;
+
+  return (
+    <div className="reader-workspace">
+      <div className="reader-workspace__stage">
+        <section className="reader-hero" aria-label="Account overview">
+          <p className="reader-hero__eyebrow">
+            <span className="reader-hero__eyebrow-rule" aria-hidden="true" />
+            Account Workspace · Reader Access
+          </p>
+          <h1 id="platform-hub-title" ref={headingRef} tabIndex={-1}>
+            Datastream
+          </h1>
+          <p className="reader-hero__lead">
+            Open documents in Slipstream or read the reports shared with you in Publishing Portal. Keep structured working notes alongside your review session.
+          </p>
+
+          <dl className="reader-ledger" aria-label="Session summary">
+            <div className="reader-ledger__item">
+              <dt>Account</dt>
+              <dd>{actorId}</dd>
+            </div>
+            <div className="reader-ledger__item">
+              <dt>Access tier</dt>
+              <dd>Reader</dd>
+            </div>
+            <div className="reader-ledger__item">
+              <dt>Environment</dt>
+              <dd>{tenantId}</dd>
+            </div>
+            <div className="reader-ledger__item">
+              <dt>Enabled apps</dt>
+              <dd>{enabledAppsCount} of {companionApps.length}</dd>
+            </div>
+            <div className="reader-ledger__item">
+              <dt>Saved notes</dt>
+              <dd>{notes.length}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section className="platform-hub__apps-section reader-apps" aria-label="Platform applications">
+          <div className="reader-section-head">
+            <span className="reader-section-head__title">Assigned Applications</span>
+            <span className="reader-section-head__meta">Role-scoped access</span>
+          </div>
+
+          <div className="reader-apps__grid">
+            {companionApps.map(app => {
+              const Icon = APP_ICONS[app.iconKey] || FaRegFileAlt;
+              const specs = READER_APP_SPECS[app.id];
+              const localLaunch = app.localLaunch && links[app.id];
+              return (
+                <article
+                  key={app.id}
+                  aria-labelledby={`platform-app-${app.id}`}
+                  className="reader-app-card"
+                >
+                  <div className="reader-app-card__top">
+                    <div className="reader-app-card__identity">
+                      <span className="reader-app-card__icon">
+                        <Icon aria-hidden="true" />
+                      </span>
+                      <span className="reader-app-card__eyebrow">{app.eyebrow}</span>
+                    </div>
+                    <span
+                      className="reader-app-card__status"
+                      data-available={localLaunch ? '' : undefined}
+                    >
+                      {localLaunch ? 'Local' : 'Planned'}
+                    </span>
+                  </div>
+
+                  <div className="reader-app-card__body">
+                    <h2 id={`platform-app-${app.id}`}>{app.name}</h2>
+                    <p className="reader-app-card__desc">{app.description}</p>
+                  </div>
+
+                  {specs && (
+                    <p className="reader-app-card__specs" aria-label={`${app.name} capabilities`}>
+                      {specs.join('  ·  ')}
+                    </p>
+                  )}
+
+                  {localLaunch && (
+                    <div className="reader-app-card__footer">
+                      <a
+                        className="reader-app-card__launch"
+                        href={localLaunch.href}
+                        rel="noreferrer"
+                        aria-describedby={`${hubId}-${app.id}-startup`}
+                      >
+                        <span>Open local {app.name}</span>
+                        <FaArrowRight aria-hidden="true" />
+                      </a>
+                      <p id={`${hubId}-${app.id}-startup`} className="reader-app-card__startup">
+                        {app.localLaunch.startup}
+                      </p>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        <ReaderReviewGraphic />
+      </div>
+
+      <aside className="reader-tools" aria-label="Workspace tools">
+        <ReaderNotesPanel
+          notes={notes}
+          activeNoteId={activeNoteId}
+          onSelectNote={setActiveNoteId}
+          onCreateNote={handleCreateNote}
+          onUpdateNote={handleUpdateNote}
+          onTogglePin={handleTogglePin}
+          onDeleteNote={handleDeleteNote}
+        />
+
+        <section className="reader-upcoming" aria-labelledby="reader-upcoming-heading">
+          <div className="reader-upcoming__head">
+            <h2 id="reader-upcoming-heading">Upcoming Tools</h2>
+            <span className="reader-upcoming__meta">Planned</span>
+          </div>
+
+          <ul className="reader-upcoming__list">
+            {READER_UPCOMING_TOOLS.map(tool => {
+              const Icon = UPCOMING_TOOL_ICONS[tool.iconKey] || FaBookmark;
+              return (
+                <li key={tool.id} className="reader-upcoming__item">
+                  <span className="reader-upcoming__icon" aria-hidden="true">
+                    <Icon />
+                  </span>
+                  <div className="reader-upcoming__copy">
+                    <div className="reader-upcoming__row">
+                      <h3>{tool.title}</h3>
+                      <span className="reader-upcoming__status">Planned</span>
+                    </div>
+                    <p>{tool.description}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      </aside>
+    </div>
+  );
+}
+
 export default function PlatformHub({ links = {}, headingRef }) {
   const account = useDatastreamAccount();
   const reader = account?.session?.can_publish === false;
@@ -595,7 +1264,16 @@ export default function PlatformHub({ links = {}, headingRef }) {
         </div>
       </header>
 
-      {/* Full-Viewport Edge-to-Edge Split Workspace */}
+      {/* Dedicated Business-User Reader Workspace vs. Full Developer Platform Hub */}
+      {reader ? (
+        <ReaderWorkspace
+          session={account?.session}
+          companionApps={companionApps}
+          links={links}
+          hubId={hubId}
+          headingRef={headingRef}
+        />
+      ) : (
       <div className="platform-hub__canvas">
         {/* Left Main Stage (~62%): Open Hero, Applications, and Borderless Knowledge Band */}
         <div className="platform-hub__stage">
@@ -924,6 +1602,7 @@ export default function PlatformHub({ links = {}, headingRef }) {
           </figure>
         </aside>}
       </div>
+      )}
     </main>
   );
 }

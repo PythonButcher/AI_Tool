@@ -344,3 +344,50 @@ export const ACCOUNT_PREVIEW = {
     { title: 'Inspectable AI Memory', detail: 'Context Used transparency with clear and opt-out controls.' },
   ],
 };
+
+export const READER_NOTES_STORAGE_PREFIX = 'datastream_reader_notes_v1_';
+
+export const READER_NOTE_CATEGORIES = [
+  'Report Review',
+  'Document Check',
+  'Action Item',
+  'General',
+];
+
+export const READER_APP_SPECS = {
+  slipstream: ['Source documents', 'Page-level trace', 'Ledger checks'],
+  'publishing-portal': ['Versioned snapshots', 'Interactive tables', 'Print & Excel views'],
+};
+
+export const READER_REPORT_ROWS = [
+  { id: 'row-1', label: 'Operating Summary', ref: 'P.01', barWidth: 52, highlighted: false },
+  { id: 'row-2', label: 'Source Adjustment', ref: 'P.02', barWidth: 68, highlighted: true },
+  { id: 'row-3', label: 'Period Variance', ref: 'P.02', barWidth: 44, highlighted: false },
+];
+
+export const READER_ARCHITECTURE_SPECS = [
+  { label: 'Evidence trace', value: 'Document to row' },
+  { label: 'Report delivery', value: 'Versioned snapshots' },
+  { label: 'Session notes', value: 'Saved on this device' },
+];
+
+export const READER_UPCOMING_TOOLS = [
+  {
+    id: 'report-bookmarks',
+    title: 'Report Bookmarks',
+    description: 'Pin recurring Publishing Portal views and filters for one-click return.',
+    iconKey: 'bookmark',
+  },
+  {
+    id: 'follow-up-tasks',
+    title: 'Follow-Up Tracker',
+    description: 'Log review sign-offs, owners, and due dates next to shared reports.',
+    iconKey: 'tasks',
+  },
+  {
+    id: 'variance-calculator',
+    title: 'Variance Calculator',
+    description: 'Check period deltas, basis points, and margin ratios while reviewing.',
+    iconKey: 'calculator',
+  },
+];
