@@ -20,6 +20,7 @@ import {
   FaProjectDiagram,
   FaRegFileAlt,
   FaShieldAlt,
+  FaSnowflake,
   FaSun,
   FaTasks,
   FaThumbtack,
@@ -108,6 +109,72 @@ const LANDING_SPECS = [
   { label: 'Traceability', value: 'Row & source linked' },
   { label: 'Access model', value: 'Role-scoped workspaces' },
 ];
+
+const LANDING_SNOW_STORAGE_KEY = 'platform_landing_night_snow';
+
+const LANDING_SNOW_FLAKES = Array.from({ length: 46 }, (_, index) => {
+  const depth = index < 20 ? 'far' : index < 38 ? 'mid' : 'near';
+  const seed = (index * 37 + 13) % 100;
+  const seedB = (index * 53 + 29) % 100;
+  const seedC = (index * 19 + 7) % 100;
+  const x = ((index * 23.7 + seed * 0.41) % 98) + 1;
+  const size = depth === 'far'
+    ? 1.6 + (seed % 8) * 0.1
+    : depth === 'mid'
+      ? 2.7 + (seed % 11) * 0.11
+      : 4.6 + (seed % 14) * 0.13;
+  const opacity = depth === 'far'
+    ? 0.24 + (seedB % 20) * 0.01
+    : depth === 'mid'
+      ? 0.44 + (seedB % 24) * 0.01
+      : 0.3 + (seedB % 18) * 0.01;
+  const duration = depth === 'far'
+    ? 17 + (seedC % 9)
+    : depth === 'mid'
+      ? 11 + (seedC % 6)
+      : 7.8 + (seedC % 4) * 0.9;
+  const delay = -((seedB / 100) * duration);
+  const driftMagnitude = depth === 'far' ? 16 : depth === 'mid' ? 32 : 44;
+  const drift = (index % 2 === 0 ? 1 : -1) * (driftMagnitude * (0.45 + (seedC % 55) / 100));
+
+  return {
+    id: `flake-${index}`,
+    depth,
+    style: {
+      '--snow-x': `${x.toFixed(2)}%`,
+      '--snow-size': `${size.toFixed(2)}px`,
+      '--snow-opacity': opacity.toFixed(2),
+      '--snow-duration': `${duration.toFixed(2)}s`,
+      '--snow-delay': `${delay.toFixed(2)}s`,
+      '--snow-drift': `${drift.toFixed(1)}px`,
+    },
+  };
+});
+
+function readStoredNightSnow() {
+  try {
+    return localStorage.getItem(LANDING_SNOW_STORAGE_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+function LandingNightSnow() {
+  return (
+    <div className="platform-landing__snow-field" aria-hidden="true">
+      <div className="platform-landing__nightlight" />
+      <div className="platform-landing__snow-layer">
+        {LANDING_SNOW_FLAKES.map(flake => (
+          <span
+            key={flake.id}
+            className={`platform-landing__flake platform-landing__flake--${flake.depth}`}
+            style={flake.style}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function readStoredPalette() {
   try {
@@ -339,13 +406,30 @@ function LandingSignalGraphic() {
 
 export function PlatformLanding({ headingRef }) {
   const { isDark, palette, handleToggleTheme } = useHubTheme();
+  const [nightSnow, setNightSnow] = useState(readStoredNightSnow);
+  const showNightSnow = isDark && nightSnow;
+
+  const handleToggleNightSnow = () => {
+    setNightSnow(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem(LANDING_SNOW_STORAGE_KEY, next ? 'on' : 'off');
+      } catch {
+        // Ignore storage errors in restricted environments.
+      }
+      return next;
+    });
+  };
 
   return (
     <main
       className="platform-landing"
       data-hub-palette={palette}
+      data-night-snow={showNightSnow ? 'on' : undefined}
       aria-labelledby="platform-landing-title"
     >
+      {showNightSnow && <LandingNightSnow />}
+
       <header className="platform-landing__topbar" aria-label="Workspace utility bar">
         <div className="platform-landing__brand">
           <img
@@ -360,17 +444,36 @@ export function PlatformLanding({ headingRef }) {
           <span className="platform-landing__brand-env">Local workspace</span>
         </div>
 
-        <button
-          type="button"
-          className="platform-hub__mode-toggle platform-landing__mode-toggle"
-          onClick={handleToggleTheme}
-          aria-pressed={!isDark}
-          aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`}
-          title={`Switch to ${isDark ? 'light' : 'dark'} mode`}
-        >
-          {isDark ? <FaSun aria-hidden="true" /> : <FaMoon aria-hidden="true" />}
-          <span>{isDark ? 'Light' : 'Dark'}</span>
-        </button>
+        <div className="platform-landing__topbar-actions">
+          {isDark && (
+            <>
+              <button
+                type="button"
+                className={`platform-hub__mode-toggle platform-landing__snow-toggle ${nightSnow ? 'is-active' : ''}`}
+                onClick={handleToggleNightSnow}
+                aria-pressed={nightSnow}
+                aria-label={nightSnow ? 'Turn off night snow effect' : 'Turn on night snow effect'}
+                title={nightSnow ? 'Turn off night light snowfall' : 'Turn on night light snowfall'}
+              >
+                <FaSnowflake aria-hidden="true" />
+                <span>Night snow</span>
+              </button>
+              <span className="platform-landing__action-sep" aria-hidden="true" />
+            </>
+          )}
+
+          <button
+            type="button"
+            className="platform-hub__mode-toggle platform-landing__mode-toggle"
+            onClick={handleToggleTheme}
+            aria-pressed={!isDark}
+            aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`}
+            title={`Switch to ${isDark ? 'light' : 'dark'} mode`}
+          >
+            {isDark ? <FaSun aria-hidden="true" /> : <FaMoon aria-hidden="true" />}
+            <span>{isDark ? 'Light' : 'Dark'}</span>
+          </button>
+        </div>
       </header>
 
       <div className="platform-landing__viewport">

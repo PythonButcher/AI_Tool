@@ -149,6 +149,41 @@ test('the signed-out landing inherits stored palette, toggles themes, and keeps 
   expect(screen.getByRole('button', { name: 'Switch to dark mode' })).toBeVisible();
 });
 
+test('the signed-out login page offers a dark-mode-only night snow toggle that persists and stays off signed-in pages', async () => {
+  global.fetch.mockResolvedValue(signedOutResponse);
+  const { container, unmount } = await renderApp('/');
+
+  const main = screen.getByRole('main', { name: 'Datastream' });
+  const snowToggle = screen.getByRole('button', { name: 'Turn on night snow effect' });
+  expect(snowToggle).toHaveAttribute('aria-pressed', 'false');
+  expect(main).not.toHaveAttribute('data-night-snow');
+  expect(container.querySelector('.platform-landing__snow-field')).not.toBeInTheDocument();
+
+  // Enable night snow in dark mode
+  fireEvent.click(snowToggle);
+  expect(screen.getByRole('button', { name: 'Turn off night snow effect' })).toHaveAttribute('aria-pressed', 'true');
+  expect(main).toHaveAttribute('data-night-snow', 'on');
+  expect(container.querySelector('.platform-landing__snow-field')).toBeInTheDocument();
+  expect(localStorage.getItem('platform_landing_night_snow')).toBe('on');
+
+  // Switching to light mode hides both the toggle and the snow effect
+  fireEvent.click(screen.getByRole('button', { name: 'Switch to light mode' }));
+  expect(screen.queryByRole('button', { name: /night snow effect/i })).not.toBeInTheDocument();
+  expect(main).not.toHaveAttribute('data-night-snow');
+  expect(container.querySelector('.platform-landing__snow-field')).not.toBeInTheDocument();
+
+  // Switching back to dark mode restores the user's night snow preference
+  fireEvent.click(screen.getByRole('button', { name: 'Switch to dark mode' }));
+  expect(screen.getByRole('button', { name: 'Turn off night snow effect' })).toBeVisible();
+  expect(main).toHaveAttribute('data-night-snow', 'on');
+
+  // Signed-in Reader page never renders the login-only night snow option
+  unmount();
+  global.fetch.mockResolvedValue(sessionResponse('user'));
+  await renderApp('/');
+  expect(screen.queryByRole('button', { name: /night snow effect/i })).not.toBeInTheDocument();
+});
+
 test('the reader sees only the two permitted apps and a Devstream bookmark returns to the Hub', async () => {
   global.fetch.mockResolvedValue(sessionResponse('user'));
   await renderApp('/?app=devstream');
