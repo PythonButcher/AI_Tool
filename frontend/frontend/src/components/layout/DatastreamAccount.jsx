@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
-import { FaUserCircle } from 'react-icons/fa';
+import { FaLock, FaUserCircle } from 'react-icons/fa';
 import './DatastreamAccount.css';
 
 const SESSION_URL = '/api/publishing/v1/test-session';
@@ -100,8 +100,21 @@ export default function DatastreamAccount({ inline = false }) {
 
   const panel = (
     <section className="datastream-account__panel" aria-labelledby={titleId}>
-      <h2 id={titleId}>{inline ? 'Sign in with your test account' : 'Datastream test account'}</h2>
-      {error && <p role="alert">{error}</p>}
+      <div className="datastream-account__header">
+        {inline && (
+          <p className="datastream-account__eyebrow">
+            <FaLock aria-hidden="true" />
+            <span>Workspace authentication</span>
+          </p>
+        )}
+        <h2 id={titleId}>{inline ? 'Sign in with your test account' : 'Datastream test account'}</h2>
+        {inline && status === 'ready' && !session && (
+          <p className="datastream-account__subtitle">
+            Role permissions determine which applications open after sign-in.
+          </p>
+        )}
+      </div>
+      {error && <p className="datastream-account__error" role="alert">{error}</p>}
       {status === 'checking' && <p role="status">Checking sign-in…</p>}
       {session && <p>Signed in as <strong>{session.actor_id}</strong> · {role}</p>}
       {session && <button type="button" disabled={pending} onClick={signOut}>Sign out</button>}
@@ -110,10 +123,28 @@ export default function DatastreamAccount({ inline = false }) {
       )}
       {status === 'ready' && !session && (
         <form className="datastream-account__form" onSubmit={submit} aria-busy={pending}>
-          <label>Username <input name="username" autoComplete="username" required /></label>
-          <label>Password <input name="password" type="password" autoComplete="current-password" required /></label>
+          <label>
+            <span className="datastream-account__label">Username</span>
+            <input name="username" autoComplete="username" placeholder="Enter username" required />
+          </label>
+          <label>
+            <span className="datastream-account__label">Password</span>
+            <input name="password" type="password" autoComplete="current-password" placeholder="Enter password" required />
+          </label>
           <button type="submit" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</button>
         </form>
+      )}
+      {inline && (
+        <dl className="datastream-account__meta">
+          <div>
+            <dt>Environment</dt>
+            <dd>Local Datastream</dd>
+          </div>
+          <div>
+            <dt>Access</dt>
+            <dd>Role-scoped session</dd>
+          </div>
+        </dl>
       )}
     </section>
   );

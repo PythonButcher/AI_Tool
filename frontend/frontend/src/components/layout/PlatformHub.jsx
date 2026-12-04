@@ -58,6 +58,44 @@ const DOCK_TABS = [
   { id: 'roadmap', label: 'Planned Roadmap' },
 ];
 
+const LANDING_PILLARS = [
+  {
+    index: '01',
+    title: 'Data Analysis',
+    detail: 'Prepare tables, build governed semantic models, and explore structured metrics.',
+  },
+  {
+    index: '02',
+    title: 'Source Evidence',
+    detail: 'Inspect supporting documents and trace extracted values back to original records.',
+  },
+  {
+    index: '03',
+    title: 'Published Reports',
+    detail: 'Open versioned snapshots and role-governed tables from one environment.',
+  },
+];
+
+const LANDING_STAGES = [
+  { index: '01', label: 'Ingest', x: 74, primaryY: 118, lineageY: 134, bars: [26, 44, 34] },
+  { index: '02', label: 'Model', x: 202, primaryY: 82, lineageY: 104, bars: [54, 76, 60] },
+  { index: '03', label: 'Verify', x: 330, primaryY: 70, lineageY: 90, bars: [64, 84, 74] },
+  { index: '04', label: 'Publish', x: 458, primaryY: 34, lineageY: 54, bars: [86, 114, 100] },
+];
+
+const LANDING_GRID_Y = [
+  { y: 26, label: '100%' },
+  { y: 58, label: '75%' },
+  { y: 90, label: '50%' },
+  { y: 122, label: '25%' },
+];
+
+const LANDING_SPECS = [
+  { label: 'Workflow', value: 'End-to-end governed' },
+  { label: 'Traceability', value: 'Row & source linked' },
+  { label: 'Access model', value: 'Role-scoped workspaces' },
+];
+
 function readStoredPalette() {
   try {
     const saved = localStorage.getItem(HUB_PALETTE_STORAGE_KEY);
@@ -77,37 +115,10 @@ function readFallbackTheme() {
   }
 }
 
-export function PlatformLanding({ headingRef }) {
-  return (
-    <main className="platform-landing" aria-labelledby="platform-landing-title">
-      <div className="platform-landing__content">
-        <div className="platform-landing__intro">
-          <img src={`${process.env.PUBLIC_URL || ''}/stream-mark.png`} alt="" width="48" height="48" />
-          <h1 id="platform-landing-title" ref={headingRef} tabIndex={-1}>Datastream</h1>
-          <p>Datastream connects data analysis, source documents, and published reports in one workspace. Sign in to open the apps available to you.</p>
-        </div>
-        <DatastreamAccount inline />
-      </div>
-    </main>
-  );
-}
-
-export default function PlatformHub({ links = {}, headingRef }) {
+function useHubTheme() {
   const themeContext = useContext(ThemeContext);
-  const account = useDatastreamAccount();
-  const reader = account?.session?.can_publish === false;
   const [fallbackTheme, setFallbackTheme] = useState(readFallbackTheme);
   const [palette, setPalette] = useState(readStoredPalette);
-  const [activeVisualId, setActiveVisualId] = useState(PLATFORM_VISUALS[0].id);
-  const [activeDockTab, setActiveDockTab] = useState('context');
-  const [activeTopicId, setActiveTopicId] = useState(CONTEXT_TOPICS[0].id);
-  const [activeGuideId, setActiveGuideId] = useState(GUIDANCE_PLAYBOOKS[0].id);
-  const [accountOpen, setAccountOpen] = useState(false);
-
-  const hubId = useId();
-  const accountPanelRef = useRef(null);
-  const accountTriggerRef = useRef(null);
-  const dockTabRefs = useRef({});
 
   const currentTheme = themeContext?.theme ?? fallbackTheme;
   const isDark = currentTheme === 'dark';
@@ -136,6 +147,271 @@ export default function PlatformHub({ links = {}, headingRef }) {
       // Ignore storage errors in restricted environments.
     }
   };
+
+  return { isDark, palette, handleToggleTheme, handleSelectPalette };
+}
+
+function LandingSignalGraphic() {
+  const svgUid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const areaGradId = `${svgUid}-area`;
+  const bandGradId = `${svgUid}-band`;
+  const barGradId = `${svgUid}-bar`;
+  const barAccentGradId = `${svgUid}-bar-accent`;
+
+  return (
+    <div className="platform-landing__signal" aria-hidden="true">
+      <div className="platform-landing__signal-head">
+        <span className="platform-landing__signal-title">Workspace Data Architecture</span>
+        <div className="platform-landing__signal-legend">
+          <span className="platform-landing__legend-item">
+            <span className="platform-landing__legend-rule platform-landing__legend-rule--primary" />
+            Analysis stream
+          </span>
+          <span className="platform-landing__legend-item">
+            <span className="platform-landing__legend-rule platform-landing__legend-rule--secondary" />
+            Source lineage
+          </span>
+        </div>
+      </div>
+
+      <svg
+        className="platform-landing__chart"
+        viewBox="0 0 560 186"
+        role="presentation"
+        focusable="false"
+      >
+        <defs>
+          <linearGradient id={areaGradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--hub-accent)" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="var(--hub-accent)" stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id={bandGradId} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="var(--hub-accent-2)" stopOpacity="0.06" />
+            <stop offset="100%" stopColor="var(--hub-accent-2)" stopOpacity="0.16" />
+          </linearGradient>
+          <linearGradient id={barGradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--text-primary)" stopOpacity="0.16" />
+            <stop offset="100%" stopColor="var(--text-primary)" stopOpacity="0.03" />
+          </linearGradient>
+          <linearGradient id={barAccentGradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--hub-accent)" stopOpacity="0.34" />
+            <stop offset="100%" stopColor="var(--hub-accent)" stopOpacity="0.05" />
+          </linearGradient>
+        </defs>
+
+        {/* Horizontal precision coordinate rules */}
+        {LANDING_GRID_Y.map(tick => (
+          <g key={tick.label}>
+            <line
+              x1="12"
+              y1={tick.y}
+              x2="516"
+              y2={tick.y}
+              className="platform-landing__grid-line"
+            />
+            <text
+              x="548"
+              y={tick.y + 3}
+              textAnchor="end"
+              className="platform-landing__axis-tick"
+            >
+              {tick.label}
+            </text>
+          </g>
+        ))}
+
+        {/* Baseline axis */}
+        <line x1="12" y1="154" x2="516" y2="154" className="platform-landing__baseline" />
+
+        {/* Architectural bar clusters echoing Datastream's ascending mark */}
+        {LANDING_STAGES.map((stage, stageIdx) => (
+          <g key={stage.index}>
+            {stage.bars.map((height, barIdx) => {
+              const barX = stage.x - 19 + barIdx * 14;
+              const isPeak = barIdx === 1;
+              return (
+                <rect
+                  key={`${stage.index}-${barIdx}`}
+                  x={barX}
+                  y={154 - height}
+                  width="10"
+                  height={height}
+                  rx="1.5"
+                  fill={isPeak && stageIdx >= 2 ? `url(#${barAccentGradId})` : `url(#${barGradId})`}
+                />
+              );
+            })}
+          </g>
+        ))}
+
+        {/* Translucent lineage confidence band between primary and secondary streams */}
+        <path
+          d="M 18 136 C 42 132, 54 122, 74 118 C 118 109, 154 90, 202 82 C 248 74, 286 79, 330 70 C 378 60, 412 43, 458 34 C 480 30, 496 29, 512 27 L 512 46 C 496 48, 480 50, 458 54 C 412 63, 378 81, 330 90 C 286 98, 248 96, 202 104 C 154 112, 118 126, 74 134 C 54 138, 42 142, 18 145 Z"
+          fill={`url(#${bandGradId})`}
+        />
+
+        {/* Subtle area wash under primary stream */}
+        <path
+          d="M 18 136 C 42 132, 54 122, 74 118 C 118 109, 154 90, 202 82 C 248 74, 286 79, 330 70 C 378 60, 412 43, 458 34 C 480 30, 496 29, 512 27 L 512 154 L 18 154 Z"
+          fill={`url(#${areaGradId})`}
+        />
+
+        {/* Primary analytical stream curve */}
+        <path
+          d="M 18 136 C 42 132, 54 122, 74 118 C 118 109, 154 90, 202 82 C 248 74, 286 79, 330 70 C 378 60, 412 43, 458 34 C 480 30, 496 29, 512 27"
+          fill="none"
+          stroke="var(--hub-accent)"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+
+        {/* Secondary source-lineage trajectory */}
+        <path
+          d="M 18 145 C 42 142, 54 138, 74 134 C 118 126, 154 112, 202 104 C 248 96, 286 98, 330 90 C 378 81, 412 63, 458 54 C 480 50, 496 48, 512 46"
+          fill="none"
+          stroke="var(--hub-accent-2)"
+          strokeWidth="1.5"
+          strokeDasharray="4 4"
+          strokeLinecap="round"
+        />
+
+        {/* Stage projection hairlines, precision square nodes, and x-axis labels */}
+        {LANDING_STAGES.map(stage => (
+          <g key={`node-${stage.index}`}>
+            <line
+              x1={stage.x}
+              y1={stage.primaryY + 4}
+              x2={stage.x}
+              y2="154"
+              className="platform-landing__drop-line"
+            />
+            <rect
+              x={stage.x - 3}
+              y={stage.primaryY - 3}
+              width="6"
+              height="6"
+              className="platform-landing__node-primary"
+            />
+            <rect
+              x={stage.x - 2.5}
+              y={stage.lineageY - 2.5}
+              width="5"
+              height="5"
+              className="platform-landing__node-secondary"
+            />
+            <text
+              x={stage.x}
+              y="174"
+              textAnchor="middle"
+              className="platform-landing__stage-label"
+            >
+              <tspan className="platform-landing__stage-idx">{stage.index}</tspan>
+              {` ${stage.label.toUpperCase()}`}
+            </text>
+          </g>
+        ))}
+      </svg>
+
+      <div className="platform-landing__specs">
+        {LANDING_SPECS.map(spec => (
+          <div key={spec.label} className="platform-landing__spec">
+            <span className="platform-landing__spec-label">{spec.label}</span>
+            <span className="platform-landing__spec-value">{spec.value}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function PlatformLanding({ headingRef }) {
+  const { isDark, palette, handleToggleTheme } = useHubTheme();
+
+  return (
+    <main
+      className="platform-landing"
+      data-hub-palette={palette}
+      aria-labelledby="platform-landing-title"
+    >
+      <header className="platform-landing__topbar" aria-label="Workspace utility bar">
+        <div className="platform-landing__brand">
+          <img
+            className="platform-landing__brand-mark"
+            src={`${process.env.PUBLIC_URL || ''}/stream-mark.png`}
+            alt=""
+            width="22"
+            height="22"
+          />
+          <span className="platform-landing__brand-name">Datastream</span>
+          <span className="platform-landing__brand-sep" aria-hidden="true" />
+          <span className="platform-landing__brand-env">Local workspace</span>
+        </div>
+
+        <button
+          type="button"
+          className="platform-hub__mode-toggle platform-landing__mode-toggle"
+          onClick={handleToggleTheme}
+          aria-pressed={!isDark}
+          aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`}
+          title={`Switch to ${isDark ? 'light' : 'dark'} mode`}
+        >
+          {isDark ? <FaSun aria-hidden="true" /> : <FaMoon aria-hidden="true" />}
+          <span>{isDark ? 'Light' : 'Dark'}</span>
+        </button>
+      </header>
+
+      <div className="platform-landing__viewport">
+        <div className="platform-landing__grid">
+          <div className="platform-landing__intro">
+            <p className="platform-landing__eyebrow">
+              <span className="platform-landing__eyebrow-rule" aria-hidden="true" />
+              Analytics · Evidence · Reporting
+            </p>
+            <h1 id="platform-landing-title" ref={headingRef} tabIndex={-1}>Datastream</h1>
+            <p className="platform-landing__lead">
+              Datastream connects data analysis, source documents, and published reports in one workspace. Sign in to open the apps available to you.
+            </p>
+          </div>
+
+          <div className="platform-landing__auth">
+            <DatastreamAccount inline />
+          </div>
+
+          <div className="platform-landing__showcase">
+            <LandingSignalGraphic />
+
+            <dl className="platform-landing__pillars">
+              {LANDING_PILLARS.map(pillar => (
+                <div key={pillar.index} className="platform-landing__pillar">
+                  <dt>
+                    <span className="platform-landing__pillar-idx" aria-hidden="true">{pillar.index}</span>
+                    {pillar.title}
+                  </dt>
+                  <dd>{pillar.detail}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+export default function PlatformHub({ links = {}, headingRef }) {
+  const account = useDatastreamAccount();
+  const reader = account?.session?.can_publish === false;
+  const { isDark, palette, handleToggleTheme, handleSelectPalette } = useHubTheme();
+  const [activeVisualId, setActiveVisualId] = useState(PLATFORM_VISUALS[0].id);
+  const [activeDockTab, setActiveDockTab] = useState('context');
+  const [activeTopicId, setActiveTopicId] = useState(CONTEXT_TOPICS[0].id);
+  const [activeGuideId, setActiveGuideId] = useState(GUIDANCE_PLAYBOOKS[0].id);
+  const [accountOpen, setAccountOpen] = useState(false);
+
+  const hubId = useId();
+  const accountPanelRef = useRef(null);
+  const accountTriggerRef = useRef(null);
+  const dockTabRefs = useRef({});
 
   useEffect(() => {
     if (!accountOpen) return undefined;

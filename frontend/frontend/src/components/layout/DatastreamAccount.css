@@ -62,25 +62,169 @@
   }
 }
 
+.datastream-account__header {
+  display: grid;
+  gap: .35rem;
+}
+
+.datastream-account__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  color: var(--hub-accent, var(--accent-blue));
+  font-size: .68rem;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.datastream-account__eyebrow svg {
+  font-size: .7rem;
+  opacity: .9;
+}
+
+.datastream-account__subtitle {
+  color: var(--text-secondary);
+  font-size: .82rem;
+  line-height: 1.5;
+}
+
+.datastream-account__error {
+  padding: .65rem .8rem;
+  border-left: 3px solid var(--accent-red);
+  border-radius: 3px;
+  background: var(--accent-red-soft);
+  color: var(--text-primary);
+  font-size: .82rem;
+  line-height: 1.45;
+}
+
+.datastream-account__label {
+  font-size: .78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
 .datastream-account--inline .datastream-account__panel {
   position: static;
   width: 100%;
-  gap: 1rem;
-  padding: clamp(1rem, 4vw, 2rem);
+  gap: 1.25rem;
+  padding: clamp(1.35rem, 3vw, 2rem);
+  border: 0;
+  border-top: 2px solid var(--hub-accent, var(--accent-blue));
+  border-radius: 6px;
+  background: var(--bg-primary);
+  box-shadow: var(--shadow-lg), 0 1px 2px var(--shadow-color-soft);
+}
+
+[data-theme='dark'] .datastream-account--inline .datastream-account__panel {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg-primary-soft) 55%, var(--bg-primary)),
+    var(--bg-primary)
+  );
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.datastream-account--inline .datastream-account__panel h2 {
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
 }
 
 .datastream-account--inline .datastream-account__form {
   gap: 1rem;
 }
 
-.datastream-account--inline .datastream-account__form input,
-.datastream-account--inline button {
+.datastream-account--inline .datastream-account__form label {
+  gap: .4rem;
+}
+
+.datastream-account--inline .datastream-account__form input {
   min-height: 44px;
-  font-size: 1rem;
+  padding: 0 .8rem;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--bg-primary-soft);
+  color: var(--text-primary);
+  font-size: .92rem;
+}
+
+[data-theme='dark'] .datastream-account--inline .datastream-account__form input {
+  border-color: rgba(255, 255, 255, 0.11);
+  background: #0a0e14;
+}
+
+.datastream-account--inline .datastream-account__form input::placeholder {
+  color: var(--text-tertiary);
+  opacity: .72;
+}
+
+.datastream-account--inline .datastream-account__form input:hover {
+  border-color: color-mix(in srgb, var(--hub-accent, var(--accent-blue)) 45%, var(--border-color));
+}
+
+.datastream-account--inline .datastream-account__form input:focus {
+  border-color: var(--hub-accent, var(--accent-blue));
+  box-shadow: 0 0 0 3px var(--hub-accent-soft, var(--accent-blue-soft));
+  outline: 2px solid transparent;
 }
 
 .datastream-account--inline button {
   justify-content: center;
-  background: var(--text-primary);
-  color: var(--bg-primary);
+  min-height: 44px;
+  margin-top: .25rem;
+  padding: 0 1.15rem;
+  border: 0;
+  border-radius: 4px;
+  background: var(--hub-accent, var(--accent-blue));
+  color: var(--text-on-accent);
+  font-size: .92rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--hub-accent, var(--accent-blue)) 24%, transparent);
+}
+
+.datastream-account--inline button:hover:not(:disabled) {
+  background: var(--hub-accent-hover, var(--accent-blue-hover));
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--hub-accent, var(--accent-blue)) 32%, transparent);
+}
+
+.datastream-account__meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem 1rem;
+  margin: .15rem 0 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--hub-hairline, var(--border-color-soft));
+}
+
+.datastream-account__meta > div {
+  display: grid;
+  gap: .15rem;
+  min-width: 0;
+}
+
+.datastream-account__meta dt {
+  font-size: .65rem;
+  font-weight: 600;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.datastream-account__meta dd {
+  margin: 0;
+  font-size: .78rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 360px) {
+  .datastream-account__meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

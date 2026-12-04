@@ -131,6 +131,24 @@ test('the signed-out landing shows rejected credentials and lets the visitor ret
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
 });
 
+test('the signed-out landing inherits stored palette, toggles themes, and keeps apps hidden', async () => {
+  localStorage.setItem('platform_hub_palette', 'emerald');
+  global.fetch.mockResolvedValue(signedOutResponse);
+  await renderApp('/');
+
+  const main = screen.getByRole('main', { name: 'Datastream' });
+  expect(main).toHaveAttribute('data-hub-palette', 'emerald');
+  expect(screen.getByText('Data Analysis')).toBeVisible();
+  expect(screen.getByText('Source Evidence')).toBeVisible();
+  expect(screen.getByText('Published Reports')).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Platform applications' })).not.toBeInTheDocument();
+
+  const toggle = screen.getByRole('button', { name: 'Switch to light mode' });
+  fireEvent.click(toggle);
+  expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+  expect(screen.getByRole('button', { name: 'Switch to dark mode' })).toBeVisible();
+});
+
 test('the reader sees only the two permitted apps and a Devstream bookmark returns to the Hub', async () => {
   global.fetch.mockResolvedValue(sessionResponse('user'));
   await renderApp('/?app=devstream');
