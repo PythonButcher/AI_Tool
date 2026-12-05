@@ -11,24 +11,27 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 
 from backend.datastream_local import (
     DEFAULT_PORTS, DEFAULT_SLIPSTREAM, HIDDEN_PROCESS, ROOT, default_data_path,
-    launch, slipstream_ready,
+    launch, request_status, signed_out, slipstream_ready,
 )
 
 
 class DesktopSession:
-    """Hold one named Windows event per data directory until shutdown finishes."""
+    """Hold one named Windows stop/ready event pair per data directory until shutdown finishes."""
 
     def __init__(self, data: Path) -> None:
         suffix = sha256(os.path.normcase(str(data)).encode("utf-8")).hexdigest()
         self.name = rf"Local\Datastream-{suffix}"
+        self.ready_name = rf"Local\Datastream-Ready-{suffix}"
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         signatures = {
             "CreateEventW": ([ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR], wintypes.HANDLE),
             "OpenEventW": ([wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR], wintypes.HANDLE),
             "SetEvent": ([wintypes.HANDLE], wintypes.BOOL),
+            "ResetEvent": ([wintypes.HANDLE], wintypes.BOOL),
             "WaitForSingleObject": ([wintypes.HANDLE, wintypes.DWORD], wintypes.DWORD),
             "CloseHandle": ([wintypes.HANDLE], wintypes.BOOL),
         }
@@ -44,12 +47,21 @@ class DesktopSession:
         error = ctypes.get_last_error()
         if not handle:
             raise ctypes.WinError(error)
+        ready_handle = None
         try:
             if error == 183:  # ERROR_ALREADY_EXISTS
                 yield None
             else:
+                ready_handle = self.kernel.CreateEventW(None, True, False, self.ready_name)
+                ready_error = ctypes.get_last_error()
+                if not ready_handle:
+                    raise ctypes.WinError(ready_error)
+                if ready_error == 183:
+                    self.kernel.ResetEvent(ready_handle)
                 yield lambda seconds: self._wait(handle, seconds)
         finally:
+            if ready_handle:
+                self.kernel.CloseHandle(ready_handle)
             self.kernel.CloseHandle(handle)
 
     def _wait(self, handle: int, seconds: float) -> bool:
@@ -58,8 +70,8 @@ class DesktopSession:
             raise ctypes.WinError(ctypes.get_last_error())
         return result == 0
 
-    def stop(self) -> None:
-        handle = self.kernel.OpenEventW(0x0002, False, self.name)  # EVENT_MODIFY_STATE
+    def _signal(self, name: str) -> None:
+        handle = self.kernel.OpenEventW(0x0002, False, name)  # EVENT_MODIFY_STATE
         if not handle:
             error = ctypes.get_last_error()
             if error == 2:  # ERROR_FILE_NOT_FOUND
@@ -70,6 +82,30 @@ class DesktopSession:
                 raise ctypes.WinError(ctypes.get_last_error())
         finally:
             self.kernel.CloseHandle(handle)
+
+    def _event_state(self, name: str) -> bool | None:
+        handle = self.kernel.OpenEventW(0x00100000, False, name)  # SYNCHRONIZE
+        if not handle:
+            error = ctypes.get_last_error()
+            if error == 2:  # ERROR_FILE_NOT_FOUND
+                return None
+            raise ctypes.WinError(error)
+        try:
+            return self._wait(handle, 0)
+        finally:
+            self.kernel.CloseHandle(handle)
+
+    def stop(self) -> None:
+        self._signal(self.name)
+
+    def mark_ready(self) -> None:
+        self._signal(self.ready_name)
+
+    def is_ready(self) -> bool | None:
+        return self._event_state(self.ready_name)
+
+    def is_stopping(self) -> bool:
+        return self._event_state(self.name) is True
 
 
     @contextmanager
@@ -158,6 +194,24 @@ def open_hub(url: str) -> None:
     print(f"Opened Datastream Hub at {url}.", flush=True)
 
 
+def hub_ready(port: int = DEFAULT_PORTS["hub"]) -> bool:
+    hub = f"http://127.0.0.1:{port}"
+    return request_status(hub + "/")[0] == 200 and signed_out(hub)
+
+
+def reopen_running_hub(session: DesktopSession, hub_port: int = DEFAULT_PORTS["hub"]) -> bool:
+    """Open the Hub for an already-running ready session; stay quiet while starting or stopping."""
+    if session.is_stopping():
+        return False
+    ready = session.is_ready()
+    if ready is False:
+        return False
+    if ready is None and not hub_ready(hub_port):
+        return False
+    open_hub(f"http://localhost:{hub_port}")
+    return True
+
+
 def main() -> int:
     if os.name != "nt":
         raise SystemExit("This launcher requires Windows.")
@@ -186,22 +240,35 @@ def main() -> int:
                     setattr(options, f"{name}_port", port)
                 options.skip_slipstream = False
                 cli = [str(python), "-m", "backend.publishing_portal", "--settings", str(settings)]
-                launch(options, data, cli, require_companions=True, on_ready=open_hub,
+
+                def ready(url: str) -> None:
+                    session.mark_ready()
+                    open_hub(url)
+
+                launch(options, data, cli, require_companions=True, on_ready=ready,
                        wait_for_stop=wait_for_stop)
             return 0
-        with session.own() as wait_for_stop:
-            if wait_for_stop is None:
-                return 0
-            logs = data / "logs"
-            logs.mkdir(parents=True, exist_ok=True)
-            with (logs / "setup.log").open("w", encoding="utf-8") as output:
-                python = prepare_dependencies(python, options.slipstream, output)
-                if wait_for_stop(0):
-                    return 0
-                worker = [str(python), "-m", "backend.datastream_desktop", "--worker",
-                          "--data", str(data), "--slipstream", str(options.slipstream)]
-                return subprocess.run(worker, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=output,
-                                      stderr=subprocess.STDOUT, creationflags=HIDDEN_PROCESS, check=False).returncode
+        deadline = time.monotonic() + 10
+        while True:
+            with session.own() as wait_for_stop:
+                if wait_for_stop is None:
+                    if session.is_stopping() and time.monotonic() < deadline:
+                        pass
+                    else:
+                        reopen_running_hub(session)
+                        return 0
+                else:
+                    logs = data / "logs"
+                    logs.mkdir(parents=True, exist_ok=True)
+                    with (logs / "setup.log").open("w", encoding="utf-8") as output:
+                        python = prepare_dependencies(python, options.slipstream, output)
+                        if wait_for_stop(0):
+                            return 0
+                        worker = [str(python), "-m", "backend.datastream_desktop", "--worker",
+                                  "--data", str(data), "--slipstream", str(options.slipstream)]
+                        return subprocess.run(worker, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=output,
+                                              stderr=subprocess.STDOUT, creationflags=HIDDEN_PROCESS, check=False).returncode
+            time.sleep(0.25)
     except Exception as exc:
         message = f"{exc}\n\nService logs: {data / 'logs'}"
         if sys.stderr is not None:

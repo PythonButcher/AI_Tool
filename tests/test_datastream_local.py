@@ -162,13 +162,53 @@ def test_desktop_session_only_starts_once_and_can_be_signaled(tmp_path):
     session = DesktopSession(tmp_path)
     other = DesktopSession(tmp_path / "another installation")
     session.stop()
+    assert session.is_ready() is None
     with session.own() as wait, session.own() as duplicate, other.own() as other_wait:
         assert duplicate is None
         assert not wait(0)
+        assert session.is_ready() is False
+        assert not session.is_stopping()
+        session.mark_ready()
+        assert session.is_ready() is True
+        assert other.is_ready() is False
         with session.listen() as worker_wait:
             session.stop()
+            assert session.is_stopping()
             assert worker_wait(0)
             assert wait(0)
         assert not other_wait(0)
+    assert session.is_ready() is None
     with session.own() as wait:
         assert not wait(0)
+        assert session.is_ready() is False
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows named events")
+def test_repeat_launch_reopens_ready_hub_but_skips_startup_and_shutdown(tmp_path, monkeypatch):
+    session = DesktopSession(tmp_path)
+    opened = []
+    monkeypatch.setattr(desktop, "open_hub", opened.append)
+    monkeypatch.setattr(desktop, "hub_ready", lambda port=3000: False)
+
+    with session.own() as wait:
+        assert wait is not None
+        assert desktop.reopen_running_hub(session) is False
+        assert opened == []
+
+        session.mark_ready()
+        assert desktop.reopen_running_hub(session) is True
+        assert opened == [f"http://localhost:{local.DEFAULT_PORTS['hub']}"]
+
+        session.stop()
+        assert desktop.reopen_running_hub(session) is False
+        assert len(opened) == 1
+
+
+def test_repeat_launch_falls_back_to_hub_probe_for_legacy_sessions(monkeypatch):
+    opened = []
+    monkeypatch.setattr(desktop, "open_hub", opened.append)
+    monkeypatch.setattr(desktop, "hub_ready", lambda port=3000: True)
+    legacy = SimpleNamespace(is_stopping=lambda: False, is_ready=lambda: None)
+
+    assert desktop.reopen_running_hub(legacy) is True
+    assert opened == [f"http://localhost:{local.DEFAULT_PORTS['hub']}"]
