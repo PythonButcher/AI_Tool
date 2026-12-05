@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 
 const input = [];
 for await (const chunk of process.stdin) input.push(chunk);
-const { hub, portal, slipstream, passwords } = JSON.parse(Buffer.concat(input).toString());
+const { hub, portal, slipstream, passwords, report_files: reportFiles } = JSON.parse(Buffer.concat(input).toString());
 const browser = await chromium.launch({ channel: 'chrome' });
 const session = '/api/publishing/v1/test-session';
 const account = { dev: /dev.*Publisher/, user: /user.*Reader/ };
 
 async function fresh() {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
   return page;
@@ -74,9 +76,61 @@ try {
   await dev.getByRole('cell', { name: 'CR-9061', exact: true }).waitFor();
   const slipReport = dev.url();
 
+  assert.ok(reportFiles?.excel?.base64 && reportFiles?.rdl?.base64, 'runner provides report_files fixtures');
+  const excelBytes = Buffer.from(reportFiles.excel.base64, 'base64');
+  const rdlBytes = Buffer.from(reportFiles.rdl.base64, 'base64');
+  const devSession = await (await dev.request.get(portal + session)).json();
+  const packageTitle = 'Approved Ledger Package';
+  const packageCommand = {
+    package: {
+      title: packageTitle,
+      scope_label: 'Approved workbook and RDL package',
+      as_of: '2026-11-30',
+      source_app: 'devstream',
+      source_id: 'platform-browser-ledger-package',
+      source_revision: createHash('sha256').update(excelBytes).update(rdlBytes).digest('hex'),
+    },
+    view_actor_ids: ['user'],
+  };
+  const attachmentParts = {
+    excel: {
+      name: reportFiles.excel.filename,
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: excelBytes,
+    },
+    rdl: {
+      name: reportFiles.rdl.filename,
+      mimeType: 'text/xml',
+      buffer: rdlBytes,
+    },
+  };
+  const reviewResponse = await dev.request.post(portal + '/api/publishing/v1/reports/review', {
+    headers: { 'X-Datastream-CSRF': devSession.csrf_token },
+    multipart: {
+      command: JSON.stringify(packageCommand),
+      ...attachmentParts,
+    },
+  });
+  assert.equal(reviewResponse.status(), 200, await reviewResponse.text());
+  const review = await reviewResponse.json();
+  assert.match(review.review_token, /^[a-f0-9]{64}$/);
+
+  const releaseResponse = await dev.request.post(portal + '/api/publishing/v1/reports/releases', {
+    headers: {
+      'X-Datastream-CSRF': devSession.csrf_token,
+      'Idempotency-Key': 'platform-browser-ledger-v1',
+    },
+    multipart: {
+      command: JSON.stringify({ ...packageCommand, review_token: review.review_token }),
+      ...attachmentParts,
+    },
+  });
+  assert.equal(releaseResponse.status(), 201, await releaseResponse.text());
+  const packageReceipt = await releaseResponse.json();
+
   await reader.getByRole('link', { name: 'Open local Publishing Portal' }).click();
   await reader.getByRole('button', { name: account.user }).waitFor();
-  const library = reader.getByRole('region', { name: 'Published reports' });
+  const library = reader.getByRole('region', { name: 'Reports' });
   await library.getByRole('link', { name: 'Published from Devstream' }).click();
   await reader.getByRole('cell', { name: '125.75', exact: true }).waitFor();
   await reader.getByRole('link', { name: 'Link to this version' }).click();
@@ -87,6 +141,51 @@ try {
   assert.equal(reader.url(), slipReport);
   await reader.getByRole('cell', { name: 'CR-9061', exact: true }).waitFor();
   assert.equal(await reader.getByRole('row').count(), 2);
+
+  await reader.goto(portal);
+  await library.getByRole('link', { name: packageTitle }).click();
+  await reader.getByRole('heading', { name: packageTitle, level: 1 }).waitFor();
+  assert.equal(new URL(reader.url()).pathname, `/publications/${packageReceipt.publication_id}`);
+  await reader.getByRole('cell', { name: '00019', exact: true }).waitFor();
+  await reader.getByRole('list', { name: 'RDL parameters' }).getByText('Period', { exact: true }).waitFor();
+  await reader.getByText('SSRS 2016').first().waitFor();
+
+  await reader.getByRole('link', { name: 'Link to this version' }).click();
+  const pinnedPackagePath = `/publications/${packageReceipt.publication_id}/versions/${packageReceipt.version_id}`;
+  assert.equal(new URL(reader.url()).pathname, pinnedPackagePath);
+  await reader.reload();
+  await reader.getByRole('heading', { name: packageTitle, level: 1 }).waitFor();
+  await reader.getByRole('cell', { name: '00019', exact: true }).waitFor();
+  await reader.getByRole('list', { name: 'RDL parameters' }).getByText('Period', { exact: true }).waitFor();
+
+  const excelLink = reader.getByRole('link', { name: `Download ${reportFiles.excel.filename}` });
+  const rdlLink = reader.getByRole('link', { name: `Download ${reportFiles.rdl.filename}` });
+  assert.equal(
+    await excelLink.getAttribute('href'),
+    `/api/publishing/v1/reports/${packageReceipt.publication_id}/versions/${packageReceipt.version_id}/assets/excel`,
+  );
+  assert.equal(
+    await rdlLink.getAttribute('href'),
+    `/api/publishing/v1/reports/${packageReceipt.publication_id}/versions/${packageReceipt.version_id}/assets/rdl`,
+  );
+
+  const [excelDownload] = await Promise.all([
+    reader.waitForEvent('download'),
+    excelLink.click(),
+  ]);
+  assert.equal(excelDownload.suggestedFilename(), reportFiles.excel.filename);
+  const excelDownloadPath = await excelDownload.path();
+  assert.ok(excelDownloadPath, 'Excel download saved to disk');
+  assert.deepEqual(await readFile(excelDownloadPath), excelBytes);
+
+  const [rdlDownload] = await Promise.all([
+    reader.waitForEvent('download'),
+    rdlLink.click(),
+  ]);
+  assert.equal(rdlDownload.suggestedFilename(), reportFiles.rdl.filename);
+  const rdlDownloadPath = await rdlDownload.path();
+  assert.ok(rdlDownloadPath, 'RDL download saved to disk');
+  assert.deepEqual(await readFile(rdlDownloadPath), rdlBytes);
   const readerSession = await (await reader.request.get(portal + session)).json();
   const unauthorized = await reader.request.post(portal + '/api/publishing/v1/selections/preview', {
     headers: { 'X-Datastream-CSRF': readerSession.csrf_token }, data: {},
@@ -102,7 +201,7 @@ try {
   await reader.getByRole('button', { name: 'Sign in', exact: true }).waitFor();
   assert.equal((await reader.request.get(hub + session)).status(), 401);
   assert.equal((await dev.request.get(slipstream + session)).status(), 200);
-  console.log('SYSTEM PASS: Hub login, Devstream and Slipstream publishing, Portal Library and pinned read, denied access, shared sign-out, independent profiles.');
+  console.log('SYSTEM PASS: Hub login, Devstream/Slipstream/Reports package publishing, Portal Library/detail/pinned read, exact downloads, denied access, shared sign-out, independent profiles.');
 } finally {
   await browser.close();
 }

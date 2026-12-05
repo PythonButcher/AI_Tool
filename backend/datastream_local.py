@@ -1,6 +1,7 @@
 """Start the loopback Datastream apps using one private test account store."""
 
 import argparse
+from collections.abc import Callable
 from contextlib import ExitStack
 import json
 import os
@@ -13,12 +14,17 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, build_opener
 
-from backend.datastream_accounts import private_path, provision_test_accounts
-
-
 ROOT = Path(__file__).resolve().parents[1]
 OPENER = build_opener(ProxyHandler({}))
 SESSION = "/api/publishing/v1/test-session"
+DEFAULT_PORTS = {"hub": 3000, "portal": 5174, "publishing": 5175, "devstream": 5000, "slipstream": 5173}
+DEFAULT_SLIPSTREAM = Path("D:/Tool/gemini")
+SLIPSTREAM_HEALTH = "http://127.0.0.1:8000/api/health"
+HIDDEN_PROCESS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def default_data_path() -> Path:
+    return Path(os.environ["LOCALAPPDATA"]) / "Datastream/PublishingPortal"
 
 
 def port_number(value: str) -> int:
@@ -49,6 +55,17 @@ def signed_out(url: str) -> bool:
         return False
 
 
+def slipstream_ready() -> bool:
+    status, body = request_status(SLIPSTREAM_HEALTH)
+    if status != 200:
+        return False
+    try:
+        health = json.loads(body)
+        return health.get("app") == "Slipstream" and health.get("status") == "ok"
+    except (ValueError, AttributeError):
+        return False
+
+
 def require_free(port: int, name: str) -> None:
     for family, address in [(socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")]:
         if family == socket.AF_INET6 and not socket.has_ipv6:
@@ -64,7 +81,8 @@ def stop(process: subprocess.Popen) -> None:
     if os.name == "nt":
         # Scope cleanup to this launcher's process and the Node/Python children it spawned.
         subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       creationflags=HIDDEN_PROCESS, check=False)
     else:
         process.terminate()
     try:
@@ -74,15 +92,26 @@ def stop(process: subprocess.Popen) -> None:
         process.wait()
 
 
-def launch(options, data: Path, cli: list[str], *, workspace: Path = ROOT, require_companions: bool = False) -> None:
+def launch(
+    options: argparse.Namespace, data: Path, cli: list[str], *, workspace: Path = ROOT,
+    require_companions: bool = False, on_ready: Callable[[str], None] | None = None,
+    wait_for_stop: Callable[[float], bool] | None = None,
+) -> None:
+    def wait(seconds: float) -> bool:
+        if wait_for_stop is not None:
+            return wait_for_stop(seconds)
+        time.sleep(seconds)
+        return False
+
     node = shutil.which("node")
     if not node:
         raise RuntimeError("Install Node.js and run npm ci in frontend/frontend and publishing_portal.")
     hub_app = ROOT / "frontend/frontend"
     portal_app = ROOT / "publishing_portal"
-    dev_scripts = hub_app / "node_modules/react-scripts/bin/react-scripts.js"
+    # Run the CRA start script directly. Its command wrapper spawns another Node console process.
+    hub_start = hub_app / "node_modules/react-scripts/scripts/start.js"
     vite = portal_app / "node_modules/vite/bin/vite.js"
-    if not dev_scripts.is_file():
+    if not hub_start.is_file():
         raise RuntimeError("Run npm ci in frontend/frontend first.")
 
     hub_only = getattr(options, "hub_only", False)
@@ -115,20 +144,23 @@ def launch(options, data: Path, cli: list[str], *, workspace: Path = ROOT, requi
     slip_vite = slip / "slipstream-app/node_modules/vite/bin/vite.js"
     slip_python = slip / "backend/.venv/Scripts/python.exe"
     use_slipstream = not hub_only and not options.skip_slipstream and (slip / "slipstream-app/vite.config.js").is_file()
+    if require_companions and not hub_only and not options.skip_slipstream and not use_slipstream:
+        raise RuntimeError(f"Slipstream was not found at {slip}. Pass --slipstream with the installed checkout.")
     run_slipstream = use_slipstream and companion_available(options.slipstream_port, "Slipstream", dependency=slip_vite)
     run_slip_backend = False
     reuse_slip_backend = False
     if run_slipstream:
-        status, body = request_status("http://127.0.0.1:8000/api/health")
-        reuse_slip_backend = status == 200 and '"Slipstream"' in body
+        reuse_slip_backend = slipstream_ready()
         if not reuse_slip_backend:
             run_slip_backend = companion_available(8000, "Slipstream API", dependency=slip_python)
 
     hotload = {
-        **os.environ, "BROWSER": "none", "HOST": "127.0.0.1", "PORT": str(options.hub_port),
+        **os.environ, "BROWSER": "none", "HOST": "127.0.0.1", "PORT": str(options.hub_port), "PYTHONUNBUFFERED": "1",
         "DATASTREAM_PUBLISHING_PORT": str(options.publishing_port),
         "DATASTREAM_ACCOUNT_SETTINGS": str(data / "test-accounts.json"),
-        "DATASTREAM_IDENTITY_PYTHON": sys.executable,
+        "DATASTREAM_REPORT_APPROVALS": str(data / "approvals.db"),
+        "DATASTREAM_PORTAL_UI_PORT": str(options.portal_port),
+        "DATASTREAM_IDENTITY_PYTHON": cli[0],
         "DATASTREAM_DEVSTREAM_PORT": str(options.devstream_port),
         "REACT_APP_API_URL": ".",
         "REACT_APP_DATASTREAM_PORTAL_PORT": str(options.portal_port),
@@ -146,7 +178,7 @@ def launch(options, data: Path, cli: list[str], *, workspace: Path = ROOT, requi
             record = resources.enter_context((logs / f"{name}.log").open("w", encoding="utf-8"))
             try:
                 process = subprocess.Popen(args, cwd=cwd, env=hotload, stdin=subprocess.DEVNULL,
-                                           stdout=record, stderr=subprocess.STDOUT)
+                                           stdout=record, stderr=subprocess.STDOUT, creationflags=HIDDEN_PROCESS)
             except OSError:
                 if name == "hub" or require_companions:
                     raise
@@ -155,12 +187,12 @@ def launch(options, data: Path, cli: list[str], *, workspace: Path = ROOT, requi
             resources.callback(stop, process)
             processes.append((name, process))
 
-        start("hub", [node, str(dev_scripts), "start"], hub_app)
+        start("hub", [node, str(hub_start)], hub_app)
         if run_publishing:
             start("publishing", [*cli, "serve", "--port", str(options.publishing_port), "--approvals", str(data / "approvals.db"),
                                  "--releases", str(data / "releases.db")], workspace)
         if run_devstream:
-            start("devstream", [sys.executable, "-m", "flask", "--app", "backend.app:create_app", "run", "--host", "127.0.0.1",
+            start("devstream", [cli[0], "-m", "flask", "--app", "backend.app:create_app", "run", "--no-reload", "--host", "127.0.0.1",
                                 "--port", str(options.devstream_port)], workspace)
         if run_portal:
             start("portal", [node, str(vite), "--port", str(options.portal_port)], portal_app)
@@ -170,20 +202,25 @@ def launch(options, data: Path, cli: list[str], *, workspace: Path = ROOT, requi
             start("slipstream", [node, str(slip_vite), "--port", str(options.slipstream_port)], slip / "slipstream-app")
 
         deadline = time.monotonic() + 180
-        ready = {
+        def app_ready(url: str) -> bool:
+            return signed_out(url) and request_status(url + "/")[0] == 200
+
+        probes = {
+            "hub": lambda: app_ready(hub),
             "publishing": lambda: signed_out(publishing),
             "devstream": lambda: request_status(devstream + "/")[0] == 200,
-            "portal": lambda: signed_out(portal),
-            "hub": lambda: signed_out(hub) and request_status(hub + "/")[0] == 200,
+            "portal": lambda: app_ready(portal),
+            "slipstream-api": slipstream_ready,
+            "slipstream": lambda: app_ready(f"http://localhost:{options.slipstream_port}"),
         }
-        if run_slip_backend or reuse_slip_backend:
-            ready["slipstream-api"] = lambda: request_status("http://127.0.0.1:8000/api/health")[0] == 200
-        if run_slipstream:
-            ready["slipstream"] = lambda: signed_out(f"http://localhost:{options.slipstream_port}")
-        started = {name for name, _ in processes}
-        ready = {name: check for name, check in ready.items() if name in started}
+        pending = {name: probes[name] for name, _ in processes}
+        if reuse_slip_backend:
+            pending["slipstream-api"] = probes["slipstream-api"]
 
         def announce_hub() -> None:
+            if on_ready is not None:
+                on_ready(hub)
+                return
             print(f"Open {hub} in two browser profiles. Sign in from the Hub. Press Ctrl+C here to stop.", flush=True)
             for note in companion_notes:
                 print(note, flush=True)
@@ -197,45 +234,52 @@ def launch(options, data: Path, cli: list[str], *, workspace: Path = ROOT, requi
                 if name == "hub" or require_companions:
                     raise RuntimeError(message)
                 print(message, flush=True)
-                ready.pop(name, None)
+                pending.pop(name, None)
                 processes.remove((name, process))
 
         announced = False
         while True:
+            if wait(0):
+                return
             check_processes()
-            for name in list(ready):
-                if ready[name]():
-                    del ready[name]
-            if "hub" not in ready and not require_companions and not announced:
+            for name, check in list(pending.items()):
+                if check():
+                    del pending[name]
+            if wait(0):
+                return
+            if "hub" not in pending and not require_companions and not announced:
                 announce_hub()
                 announced = True
-            if not ready:
+            if not pending:
                 break
             if time.monotonic() >= deadline:
-                message = "Could not start: " + ", ".join(ready) + ". Check the private Datastream logs folder."
-                if "hub" in ready or require_companions:
+                message = "Could not start " + ", ".join(pending) + ". Check the private Datastream logs folder."
+                if "hub" in pending or require_companions:
                     raise RuntimeError(message)
                 print(message, flush=True)
                 break
-            time.sleep(1)
+            if wait(1):
+                return
+        check_processes()
         if not announced:
             announce_hub()
-        while True:
-            time.sleep(2)
+        while not wait(2):
             check_processes()
 
 
 def main() -> None:
     if os.name != "nt":
         raise SystemExit("This launcher uses the Windows local setup.")
+    from backend.datastream_accounts import private_path, provision_test_accounts
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--init", action="store_true", help="provision the two accounts in a new private settings file")
     parser.add_argument("--accounts-only", action="store_true", help="prepare accounts without starting the apps")
     parser.add_argument("--hub-only", action="store_true", help="start the Hub and its sign-in only")
-    parser.add_argument("--data", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "Datastream/PublishingPortal")
+    parser.add_argument("--data", type=Path, default=default_data_path())
     parser.add_argument("--skip-slipstream", action="store_true")
-    parser.add_argument("--slipstream", type=Path, default=Path("D:/Tool/gemini"))
-    for name, port in [("hub", 3000), ("portal", 5174), ("publishing", 5175), ("devstream", 5000), ("slipstream", 5173)]:
+    parser.add_argument("--slipstream", type=Path, default=DEFAULT_SLIPSTREAM)
+    for name, port in DEFAULT_PORTS.items():
         parser.add_argument(f"--{name}-port", type=port_number, default=port)
     options = parser.parse_args()
     try:

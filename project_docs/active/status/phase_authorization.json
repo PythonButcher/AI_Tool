@@ -1,8 +1,33 @@
 {
   "schema_version": 1,
   "authorized_work": {
-    "name": "Connect Datastream test sign-in and publishing across the local platform",
+    "name": "Publish approved Devstream reports to the Portal",
     "allowed_paths": [
+      "AGENTS.md",
+      "project_docs/active/rules/CODEX_FRONTEND_GUARDRAIL_READ_FIRST.md",
+      "backend/app.py",
+      "backend/analytics/query.py",
+      "backend/devstream_reports.py",
+      "tests/test_devstream_report_publishing.py",
+      "project_docs/active/contracts/devstream_report_publishing.md",
+      "project_docs/active/ai_hand_off/devstream_report_publishing.md",
+      "frontend/frontend/src/features/analytics/AnalyticsShell.jsx",
+      "frontend/frontend/src/features/analytics/analyticsModel.js",
+      "frontend/frontend/src/features/publishing/**",
+      "publishing_portal/index.html",
+      "project_docs/archive/publishing_portal_reports_library_reviewed_2026_12_04.md",
+      "project_docs/archive/publishing_portal_reports_detail_reviewed_2026_12_04.md",
+      "publishing_portal/backend/report_assets.py",
+      "publishing_portal/src/**",
+      "publishing_portal/test/**",
+      "tests/test_publishing_portal_reports.py",
+      "project_docs/active/contracts/publishing_portal_reports.md",
+      "project_docs/active/ai_hand_off/publishing_portal_reports*.md",
+      "Launch-Datastream.cmd",
+      "backend/datastream_desktop.py",
+      "tests/test_datastream_local.py",
+      "project_docs/active/datastream_windows_startup.md",
+      "project_docs/INDEX.md",
       "backend/datastream_accounts.py",
       "frontend/frontend/src/hubIdentity.cjs",
       "frontend/frontend/src/components/layout/PlatformHub.css",
@@ -46,7 +71,53 @@
     ]
   },
   "authorization_state": "AUTHORIZED",
-  "lifecycle_state": "AWAITING USER ACCEPTANCE",
+  "lifecycle_state": "IN PROGRESS",
+  "windows_startup_acceptance_checkpoint": {
+    "lifecycle_state": "AWAITING USER ACCEPTANCE",
+    "owner": "User",
+    "roadmap": "project_docs/active/datastream_windows_startup.md"
+  },
+  "portal_reports_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-12-04",
+    "scope": "Start Portal phase now. Codex owns report intake, reader contract and verification. Gemini owns browser-visible changes. Dispatch the separate local Devstream report publishing chat only after Portal engineering checks pass.",
+    "codex_frontend_implementation_authorized": false
+  },
+  "portal_gemini_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-12-04",
+    "scope": "The user approved Gemini workspace access for the two Reports frontend handoffs after receiving the repository-access and Google-processing explanation. Gemini has discretion over frontend design and implementation within the Portal assignment."
+  },
+  "portal_reports_engineering_checkpoint": {
+    "verified_at": "2026-12-04",
+    "contract": "project_docs/active/contracts/publishing_portal_reports.md",
+    "evidence": "36 focused Python tests, nine Portal UI tests, Portal build, Python compilation, final disposable Windows browser smoke with byte-exact Excel and RDL downloads, and repository CI harness passed.",
+    "user_browser_acceptance": "PENDING"
+  },
+  "devstream_report_publishing_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-12-04",
+    "scope": "Start the Devstream producer phase in the separate local Devstream report publishing chat after Portal engineering verification. Connect approved Devstream output to the enacted Portal report contract.",
+    "codex_frontend_implementation_authorized": false
+  },
+  "frontend_handoff_baseline": {
+    "frontend/frontend/src/components/layout/platformHubData.js": "da963d981789fcff999d4cd1f3ade095fb8f09c9257c800363a30ef14a480490",
+    "publishing_portal/src/Library.jsx": "4909f4419b1cf1b499955709bd5a6849148ca01be558c970687a2da817edee9a",
+    "publishing_portal/src/Publications.jsx": "b6a7ac752bbb393fb742e9669d56c58316cfcd053f5dd2fca4e15e5dbd211852",
+    "publishing_portal/src/ReportAssets.jsx": "cfc047b3920018b6aebd019588a626433d11bedf5a94e0c259de365731d9c747",
+    "publishing_portal/src/ReportDetail.jsx": "98254db1396a3599aa4c42ba67f13a2aca172161372089bb1ee2136756505294",
+    "publishing_portal/src/ReportPreview.jsx": "2a3b95cc21ed5d6943ec6386beb030800b04a90502f0942b05440e95317c3113",
+    "publishing_portal/src/main.jsx": "70e3b3f03141eb06fbc89226d8fc8e85d6b2535dedbde74c045e80468fb21b34",
+    "publishing_portal/src/reportDetail.css": "209555aa2aa31d91d10c5594576126a2bef73841b67b049253fa6cdda5052d0e",
+    "publishing_portal/src/styles.css": "10fd19619c9fc69f3da087eacad7e9e03152acc05e1ab16154015f8344966cae",
+    "publishing_portal/test/platform-browser.mjs": "3fe5830860caabe8ed549b4ed6567c18077dba64d4d6be50701d0e3e41601780",
+    "publishing_portal/test/portal.test.mjs": "e5f620c643632757742f9f5bba789af4caf6faae4e6b904ba641b5f91147c544"
+  },
+  "local_hub_acceptance_checkpoint": {
+    "lifecycle_state": "AWAITING USER ACCEPTANCE",
+    "owner": "User",
+    "scope": "The local Datastream Hub landing, role-based routing and Reader Workspace retain their separate browser acceptance."
+  },
   "documentation_refresh": {
     "requested_at": "2026-12-04",
     "scope": "Reconcile documentation with committed Datastream work and record deferred next-work options."
@@ -64,6 +135,13 @@
     "instruction": "Update Antigravity handoff validation, template, and execution skills to remove artificial component/CSS/test bottlenecks and require live visual and environment awareness while preserving Codex governance."
   },
   "user_implementation_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-12-04",
+    "evidence": "The user requested a clickable Windows command that starts all connected services, displays only the Hub, and asked to get started and document the work.",
+    "instruction": "Keep the launcher, have the command handle first-run setup, and remove the manual Windows setup section from the root README.",
+    "codex_frontend_implementation_authorized": false
+  },
+  "hub_sign_in_implementation_authorization": {
     "approved_by": "User",
     "approved_at": "2026-12-03",
     "evidence": "The user reported Hub sign-in fails when the publishing service is stopped and explicitly requested Hub-owned sign-in and a reader-only Hub layout.",
@@ -676,6 +754,30 @@
     "acceptance": "Accepted by the user in chat on 2026-11-22."
   },
   "allowed_paths": [
+    "backend/app.py",
+    "backend/analytics/query.py",
+    "backend/devstream_reports.py",
+    "tests/test_devstream_report_publishing.py",
+    "project_docs/active/contracts/devstream_report_publishing.md",
+    "project_docs/active/ai_hand_off/devstream_report_publishing.md",
+    "frontend/frontend/src/features/analytics/AnalyticsShell.jsx",
+    "frontend/frontend/src/features/analytics/analyticsModel.js",
+    "frontend/frontend/src/features/publishing/**",
+    "AGENTS.md",
+    "project_docs/active/rules/CODEX_FRONTEND_GUARDRAIL_READ_FIRST.md",
+    "publishing_portal/index.html",
+    "project_docs/archive/publishing_portal_reports_library_reviewed_2026_12_04.md",
+    "project_docs/archive/publishing_portal_reports_detail_reviewed_2026_12_04.md",
+    "publishing_portal/backend/report_assets.py",
+    "publishing_portal/src/**",
+    "publishing_portal/test/**",
+    "tests/test_publishing_portal_reports.py",
+    "project_docs/active/contracts/publishing_portal_reports.md",
+    "project_docs/active/ai_hand_off/publishing_portal_reports*.md",
+    "Launch-Datastream.cmd",
+    "backend/datastream_desktop.py",
+    "tests/test_datastream_local.py",
+    "project_docs/active/datastream_windows_startup.md",
     "backend/datastream_accounts.py",
     "frontend/frontend/src/hubIdentity.cjs",
     "frontend/frontend/src/components/layout/PlatformHub.css",
@@ -715,6 +817,7 @@
     "project_docs/active/README.md",
     "project_docs/active/future/README.md",
     "project_docs/active/future/next_work_options.md",
+    "project_docs/active/future/codex/publishing_portal_reports_rebuild.md",
     "project_docs/active/future/codex/README.md",
     "project_docs/active/future/codex/datastream_publishing_portal_standalone_application_build_plan.md",
     "project_docs/active/future/codex/semantic_model_builder_kickoff.md",

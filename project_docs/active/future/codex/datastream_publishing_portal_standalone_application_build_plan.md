@@ -1,6 +1,6 @@
 # Datastream Publishing Portal build plan
 
-Product roadmap · [Current gate and delivery status](../../status/project_execution_status.md)
+Longer-term product roadmap · [Current gate and delivery status](../../status/project_execution_status.md) · [Reports and Devstream integration roadmap](publishing_portal_reports_rebuild.md)
 
 **Build an enterprise-grade, state-of-the-art successor to SQL Server Reporting Services (SSRS) for Datastream.** The portal should earn replacement on core reporting jobs through parameterized reports, precise pagination, dependable PDF and Excel exports, managed access, and scheduled delivery. Go further by letting readers move between Dashboard, Table, and Print on the same report release, compare results, and trace important figures to permitted contributing data and source evidence. Use SSRS as a capability benchmark. Assess legacy report migration against real workloads before promising RDL compatibility. [Microsoft Reporting Services overview](https://learn.microsoft.com/en-us/sql/reporting-services) · [Report parameters](https://learn.microsoft.com/en-us/sql/reporting-services/report-design/report-parameters-report-builder-and-report-designer) · [Subscriptions and delivery](https://learn.microsoft.com/en-us/sql/reporting-services/subscriptions/subscriptions-and-delivery-reporting-services)
 
@@ -10,11 +10,11 @@ The roadmap has three sections. Use the repository's single active gate and expl
 
 ## 1. Datastream-themed portal shell
 
-The user closed Section 1 on December 2, 2026. The standalone Library and sample report support direct navigation and Dashboard, Table, and Print views. The [Portal README](../../../../publishing_portal/README.md) explains how to run it. The [authorization record](../../status/phase_authorization.json) preserves the closeout decision and verification under `publishing_portal_section_1_checkpoint`.
+The user closed Section 1 on December 2, 2026. The standalone shell initially used a sample report. The [Portal README](../../../../publishing_portal/README.md) describes the Reports experience. The [authorization record](../../status/phase_authorization.json) preserves the shell closeout under `publishing_portal_section_1_checkpoint`.
 
 ## 2. Connect Devstream publishing and release the private reader experience
 
-**Available locally.** The Hub handles local test sign-in and routes publishers and readers to their allowed apps. Devstream can publish selected Data Hub rows and columns. Slipstream can publish selected document output. Both use preview, approval and release before the reader can open a private table snapshot from the Portal Library or a direct link. The [snapshot contract](../../contracts/publishing_portal_table_snapshot.md) defines current and pinned versions and per-request audience checks.
+**Available locally.** Devstream and Slipstream can publish selected content as private snapshots through the [snapshot contract](../../contracts/publishing_portal_table_snapshot.md). The separate [Reports contract](../../contracts/publishing_portal_reports.md) covers approved Excel and RDL uploads, versioned reading and file delivery. The [integration roadmap](publishing_portal_reports_rebuild.md) governs the Devstream work.
 
 **Section outcome.** Extend that pilot into managed private reporting with approved chart, dashboard, print and workbook outputs.
 

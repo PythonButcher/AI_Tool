@@ -4,11 +4,19 @@ This file is a mandatory guardrail for Codex sessions on this project.
 
 ## Rule
 
-For the UI overhaul and AI Chat BI pivot:
+For all browser-visible work in this repository:
 
 - Codex is **not authorized** to implement frontend or UI code unless the user explicitly says so in that session.
 - Codex is the project lead and owns the roadmap, active gate, backend logic, contracts, tests, architecture, documentation, handoff scope, and integration review.
 - Antigravity is the primary frontend implementation owner and works from one bounded Codex-authored handoff at a time.
+
+## User-Controlled Gemini Handoffs
+
+When the user assigns frontend work to Gemini, prepare the bounded Markdown handoff and give the user its path. The user starts it in their designated Gemini desktop conversation and brings back the result for Codex review.
+
+Codex must never launch or control Gemini CLI, Antigravity CLI (`agy`), a headless session, an API integration, or a substitute agent to carry out that assignment. Prior workspace-access approval does not authorize execution. If the designated workflow is unavailable or a tool blocks it, report the blocker and pause the frontend work. An authorization to use Gemini does not authorize Codex to write the UI.
+
+Confirm that the return came from the user-designated session before attributing or accepting it as Gemini's work. Describe the source as unverified if the attribution cannot be confirmed.
 
 ## Operational Behavior For Codex
 

@@ -19,8 +19,9 @@ This is the top-level routing file. Use it to find the smallest current document
 | Check concise current status | `project_docs/active/status/project_execution_status.md` |
 | Check implementation authorization | `project_docs/active/status/phase_authorization.json` |
 | Work on the current project gate | `project_docs/active/active_gate/README.md` |
-| Run the local Hub and Reader Workspace | [Datastream Windows setup](../README.md#run-the-local-datastream-platform-on-windows) |
+| Run the local Hub and Reader Workspace | [Datastream Windows startup](active/datastream_windows_startup.md) |
 | Understand private publishing and reader access | [Publishing Portal snapshot contract](active/contracts/publishing_portal_table_snapshot.md) |
+| Build or read private report packages | [Publishing Portal reports contract](active/contracts/publishing_portal_reports.md) |
 | Compare possible next work | [Next-work options](active/future/next_work_options.md) |
 | Save and reopen working datasets | `project_docs/active/saved_datasets/README.md` |
 | Build and version semantic models | `project_docs/active/semantic_models/README.md` |

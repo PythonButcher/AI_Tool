@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowLeft, ChevronDown, ChevronRight, CircleAlert, Database, Folder, Home,
-  LibraryBig, LogOut, Menu, Moon, PanelLeftClose, RefreshCw, SearchX, Sun, User,
+  ArrowLeft, ChevronDown, ChevronRight, CircleAlert, Home, LibraryBig,
+  LogOut, Menu, Moon, PanelLeftClose, RefreshCw, SearchX, ShieldCheck, Sun, Upload, User,
 } from 'lucide-react';
-import Library, { collectionIcons, libraryHref } from './Library.jsx';
-import Report from './Report.jsx';
-import { PrivateLibrary, PrivatePublication, PublishSnapshot } from './Publications.jsx';
-import { expenseReport, reportPath } from './fixtures.js';
+import Library from './Library.jsx';
+import { PublishSnapshot } from './Publications.jsx';
+import ReportDetail from './ReportDetail.jsx';
 import { Link, useLocation } from './navigation.jsx';
 import './styles.css';
 
@@ -132,8 +131,7 @@ function useTestSession() {
   return { auth, pending, refresh: () => loadSession(true), signIn, signOut };
 }
 
-function AccountMenu({ auth, pending, onRefresh, onSignIn, onSignOut }) {
-  const [open, setOpen] = useState(false);
+function AccountMenu({ auth, pending, open, onOpenChange, onRefresh, onSignIn, onSignOut }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const containerRef = useRef(null);
@@ -146,13 +144,16 @@ function AccountMenu({ auth, pending, onRefresh, onSignIn, onSignOut }) {
 
   useEffect(() => {
     if (!open) return;
-    if (!session && (status === 'signed-out' || status === 'checking')) usernameRef.current?.focus();
-    const onKeyDown = event => { if (event.key === 'Escape') { setOpen(false); triggerRef.current?.focus(); } };
-    const onPointerDown = event => { if (containerRef.current && !containerRef.current.contains(event.target)) setOpen(false); };
+    const onKeyDown = event => { if (event.key === 'Escape') { onOpenChange(false); triggerRef.current?.focus(); } };
+    const onPointerDown = event => { if (containerRef.current && !containerRef.current.contains(event.target)) onOpenChange(false); };
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('pointerdown', onPointerDown);
     return () => { document.removeEventListener('keydown', onKeyDown); document.removeEventListener('pointerdown', onPointerDown); };
-  }, [open]);
+  }, [open, onOpenChange]);
+
+  useEffect(() => {
+    if (open && !session && (status === 'signed-out' || status === 'checking')) usernameRef.current?.focus();
+  }, [open, session, status]);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -165,7 +166,7 @@ function AccountMenu({ auth, pending, onRefresh, onSignIn, onSignOut }) {
   return (
     <div className="account-menu" ref={containerRef}>
       <button type="button" ref={triggerRef} className={'account-trigger' + (open ? ' is-open' : '')}
-        aria-expanded={open} aria-controls="account-panel" aria-haspopup="dialog" onClick={() => setOpen(current => !current)}>
+        aria-expanded={open} aria-controls="account-panel" aria-haspopup="dialog" onClick={() => onOpenChange(!open)}>
         {session ? <>
           <span className={'account-monogram' + (session.can_publish ? ' publisher' : '')} aria-hidden="true">{session.actor_id.slice(0, 1).toUpperCase()}</span>
           <span className="account-identity"><strong className="account-actor">{session.actor_id}</strong><span className="account-role">{role}</span></span>
@@ -192,7 +193,7 @@ function AccountMenu({ auth, pending, onRefresh, onSignIn, onSignOut }) {
               <p className={status === 'unavailable' ? 'account-alert' : 'account-notice'} role={status === 'unavailable' ? 'alert' : 'status'}>
                 {status === 'unavailable' && <CircleAlert size={15} aria-hidden="true" />}<span>{error}</span>
               </p>
-              <p className="account-hint">Sample reports remain available while the test session service is unavailable.</p>
+              <p className="account-hint">Start the local Datastream service and retry to sign in and view reports.</p>
               <div className="account-actions">
                 <button type="button" className="button secondary account-full" disabled={busy} onClick={onRefresh}><RefreshCw size={14} aria-hidden="true" /> {pending === 'check' ? 'Checking…' : 'Retry'}</button>
               </div>
@@ -220,21 +221,27 @@ function AccountMenu({ auth, pending, onRefresh, onSignIn, onSignOut }) {
   );
 }
 
-function Sidebar({ activeCollection, isLibrary, onSelect, open, hubUrl }) {
+function Sidebar({ isLibrary, isPublish, session, onSelect, open, hubUrl }) {
   return <aside id="workspace-nav" className={'sidebar' + (open ? ' sidebar-open' : '')}>
     <nav aria-label="Workspace navigation">
       <p className="nav-label">Workspace</p>
-      <Link className="nav-link" href="/" aria-current={isLibrary && !activeCollection ? 'page' : undefined} onClick={onSelect}>
-        <LibraryBig size={18} /> Report library
+      <Link className="nav-link" href="/" aria-current={isLibrary ? 'page' : undefined} onClick={onSelect}>
+        <LibraryBig size={18} /> Reports
       </Link>
+      {session?.can_publish && (
+        <Link className="nav-link" href="/publish" aria-current={isPublish ? 'page' : undefined} onClick={onSelect}>
+          <Upload size={17} /> Publish CSV
+        </Link>
+      )}
       {hubUrl && <a className="nav-link publication-mobile-hub" href={hubUrl}><ArrowLeft size={17} /> Datastream hub</a>}
-      <p className="nav-label collection-heading">Collections</p>
-      {Object.keys(collectionIcons).map(name =>
-        <Link className="nav-link" key={name} href={libraryHref(name)} onClick={onSelect} aria-current={isLibrary && activeCollection === name ? 'page' : undefined}>
-          <Folder size={17} /> {name}
-        </Link>)}
     </nav>
-    <div className="workspace-label"><Database size={18} /><div><strong>Sample workspace</strong><span>Local fixture data</span></div></div>
+    <div className="workspace-label">
+      <ShieldCheck size={18} />
+      <div>
+        <strong>Private workspace</strong>
+        <span>{session ? `${session.actor_id} · ${session.can_publish ? 'Publisher' : 'Reader'}` : 'Local Datastream service'}</span>
+      </div>
+    </div>
   </aside>;
 }
 
@@ -242,8 +249,8 @@ function Missing({ report }) {
   return <section className="missing">
     <span className="icon-tile"><SearchX size={25} /></span>
     <h1 tabIndex="-1">{report ? 'Report unavailable' : 'Page not found'}</h1>
-    <p>{report ? 'This link does not match an available sample report.' : 'This address does not match a page in the portal.'}</p>
-    <Link href="/" className="button secondary"><ArrowLeft size={16} /> Back to Library</Link>
+    <p>{report ? 'This link does not match an available report.' : 'This address does not match a page in the portal.'}</p>
+    <Link href="/" className="button secondary"><ArrowLeft size={16} /> Back to Reports</Link>
   </section>;
 }
 
@@ -251,24 +258,21 @@ function App() {
   const url = useLocation();
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const isLibrary = path === '/';
-  const isReport = path === reportPath;
   const isPrivateReport = /^\/publications\/[a-f0-9]{32}(?:\/versions\/[a-f0-9]{32})?$/.test(path);
   const isPublish = path === '/publish';
-  const requestedCollection = url.searchParams.get('collection');
-  const collection = Object.hasOwn(collectionIcons, requestedCollection) ? requestedCollection : '';
   const [theme, setTheme] = useState(document.documentElement.dataset.theme);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [detailTitle, setDetailTitle] = useState('');
   const testSession = useTestSession();
   const { session, status } = testSession.auth;
-  const search = url.searchParams.get('q') || '';
   const local = ['127.0.0.1', 'localhost'].includes(url.hostname);
   const hubUrl = local ? `http://${url.hostname}:${import.meta.env.VITE_DATASTREAM_HUB_PORT || '3000'}/` : null;
   const menuButton = useRef(null);
   const main = useRef(null);
-  const lastPage = useRef(path + collection);
-  const pageKey = path + collection;
-  const title = isReport ? expenseReport.title : isLibrary ? collection || 'Report library'
-    : isPrivateReport ? 'Published report' : isPublish ? 'Publish snapshot' : 'Unavailable';
+  const lastPage = useRef(path);
+  const title = isLibrary ? 'Reports'
+    : isPrivateReport ? (detailTitle || 'Published report') : isPublish ? 'Publish snapshot' : 'Unavailable';
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -277,12 +281,12 @@ function App() {
 
   useLayoutEffect(() => {
     document.title = title + ' · Datastream Publishing Portal';
-    if (lastPage.current === pageKey) return;
-    lastPage.current = pageKey;
+    if (lastPage.current === path) return;
+    lastPage.current = path;
     setMenuOpen(false);
     main.current?.querySelector('h1')?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
-  }, [pageKey, title]);
+  }, [path, title]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -303,6 +307,11 @@ function App() {
     }
   }
 
+  const handleReauthenticate = useCallback(() => {
+    testSession.refresh();
+    setAccountOpen(true);
+  }, [testSession.refresh]);
+
   return <>
     <a href="#main" className="skip-link">Skip to content</a>
     <header className="appbar">
@@ -317,28 +326,39 @@ function App() {
           {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}<span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
         </button>
         <span className="brand-divider account-divider" aria-hidden="true" />
-        <AccountMenu auth={testSession.auth} pending={testSession.pending}
+        <AccountMenu auth={testSession.auth} pending={testSession.pending} open={accountOpen} onOpenChange={setAccountOpen}
           onRefresh={testSession.refresh} onSignIn={testSession.signIn} onSignOut={testSession.signOut} />
       </div>
     </header>
     <div className="workspace">
-      <Sidebar isLibrary={isLibrary} activeCollection={collection} open={menuOpen} onSelect={closeMenu} hubUrl={hubUrl} />
+      <Sidebar isLibrary={isLibrary} isPublish={isPublish} session={session} open={menuOpen} onSelect={closeMenu} hubUrl={hubUrl} />
       <main id="main" tabIndex="-1" ref={main}>
         <nav aria-label="Breadcrumb" className="breadcrumbs">
           <Home size={14} aria-hidden="true" /><span>Workspace</span><ChevronRight size={13} />
-          {isLibrary && !collection ? <span aria-current="page">Library</span> : <><Link href="/">Library</Link><ChevronRight size={13} /><span aria-current="page">{title}</span></>}
+          {isLibrary ? <span aria-current="page">Reports</span> : <><Link href="/">Reports</Link><ChevronRight size={13} /><span aria-current="page">{title}</span></>}
         </nav>
-        {isLibrary && <>
-          <Library collection={collection} query={search} />
-          {session?.can_publish && !collection && <p><Link className="button secondary" href="/publish">Publish a Slipstream CSV</Link></p>}
-          {session && !collection && <PrivateLibrary key={session.actor_id} query={search} />}
-        </>}
-        {isReport && <Report report={expenseReport} params={url.searchParams} />}
-        {isPrivateReport && (session ? <PrivatePublication key={`${session.actor_id}:${path}`} path={path} />
-          : <section className="publication-panel"><h1 tabIndex={-1}>Published report</h1><p>{status === 'checking' ? 'Checking sign-in…' : 'Sign in with an account that has access to this report.'}</p></section>)}
+        {isLibrary && (
+          <Library
+            auth={testSession.auth}
+            params={url.searchParams}
+            onOpenAccount={() => setAccountOpen(true)}
+            onRefreshSession={testSession.refresh}
+            onReauthenticate={handleReauthenticate}
+          />
+        )}
+        {isPrivateReport && (
+          <ReportDetail
+            path={path}
+            auth={testSession.auth}
+            onOpenAccount={() => setAccountOpen(true)}
+            onRefreshSession={testSession.refresh}
+            onReauthenticate={handleReauthenticate}
+            onTitleChange={setDetailTitle}
+          />
+        )}
         {isPublish && (session?.can_publish ? <PublishSnapshot key={session.actor_id} session={session} dataset={url.searchParams.get('dataset')} />
           : <section className="publication-panel"><h1 tabIndex={-1}>Publish snapshot</h1><p>{status === 'checking' ? 'Checking sign-in…' : 'Sign in as the developer test account to publish.'}</p></section>)}
-        {!isLibrary && !isReport && !isPrivateReport && !isPublish && <Missing report={path.startsWith('/reports/')} />}
+        {!isLibrary && !isPrivateReport && !isPublish && <Missing report={path.startsWith('/reports/')} />}
       </main>
     </div>
   </>;

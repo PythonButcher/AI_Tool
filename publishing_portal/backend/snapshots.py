@@ -2,14 +2,18 @@
 
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timezone
-from json import JSONEncoder
+from hashlib import sha256
+from json import JSONEncoder, dumps, loads
 from pathlib import Path
 import re
 import sqlite3
-from typing import Annotated, Callable, Literal, Mapping
+from typing import TYPE_CHECKING, Annotated, Callable, Literal, Mapping
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+if TYPE_CHECKING:
+    from .report_assets import ReportAsset, ReportRelease
 
 
 Id = Annotated[str, StringConstraints(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_:@.-]+$")]
@@ -95,8 +99,7 @@ class ApprovedTable(StrictModel):
     manifest: TableSnapshot
 
 
-class ReleaseCommand(StrictModel):
-    approval_id: Id
+class ReleaseTarget(StrictModel):
     publication_id: VersionId | None = None
     expected_current_version_id: VersionId | None = None
     view_actor_ids: Annotated[list[Id], Field(min_length=1, max_length=100)]
@@ -108,6 +111,10 @@ class ReleaseCommand(StrictModel):
         if len(set(self.view_actor_ids)) != len(self.view_actor_ids):
             raise ValueError("View subjects must be unique")
         return self
+
+
+class ReleaseCommand(ReleaseTarget):
+    approval_id: Id
 
 
 # The deployment supplies a server-side lookup of an immutable, approved result.
@@ -170,7 +177,22 @@ CREATE TABLE IF NOT EXISTS release_requests (
     version_id TEXT NOT NULL REFERENCES releases(version_id),
     PRIMARY KEY (tenant_id, actor_id, request_key)
 );
+CREATE TABLE IF NOT EXISTS report_packages (
+    version_id TEXT PRIMARY KEY REFERENCES releases(version_id),
+    manifest BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS report_assets (
+    version_id TEXT NOT NULL REFERENCES report_packages(version_id),
+    asset_id TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    details TEXT NOT NULL,
+    content BLOB NOT NULL,
+    PRIMARY KEY (version_id, asset_id)
+);
 """
+
+REPORT_STORAGE_LIMIT = 256 * 1024 * 1024
+REPORT_VERSION_LIMIT = 1_000
 
 
 def _metadata(release: sqlite3.Row) -> dict:
@@ -207,7 +229,7 @@ class SnapshotStore:
             yield db
 
     @staticmethod
-    def _replay(db, request_identity: tuple[str, str, str], command: str) -> dict | None:
+    def _replay(db, request_identity: tuple[str, str, str], command: str) -> sqlite3.Row | None:
         row = db.execute(
             """SELECT r.*, q.command FROM release_requests q JOIN releases r USING (version_id)
                WHERE q.tenant_id = ? AND q.actor_id = ? AND q.request_key = ?""",
@@ -217,10 +239,10 @@ class SnapshotStore:
             return None
         if row["command"] != command:
             raise PortalError(409, "idempotency_conflict", "This request key belongs to a different release command.")
-        return _metadata(row)
+        return row
 
     @staticmethod
-    def _check_target(db, principal: Principal, command: ReleaseCommand) -> None:
+    def _check_target(db, principal: Principal, command: ReleaseTarget, *, report: bool = False) -> None:
         if command.publication_id is None:
             return
         row = db.execute(
@@ -232,61 +254,149 @@ class SnapshotStore:
             raise _not_found()
         if row["current_version_id"] != command.expected_current_version_id:
             raise PortalError(409, "version_conflict", "The expected current release has changed.")
+        if not report and db.execute(
+            "SELECT 1 FROM report_packages WHERE version_id = ?", (row["current_version_id"],)
+        ).fetchone():
+            raise PortalError(409, "use_report_release", "Update this report through the report release endpoint.")
+
+    @staticmethod
+    def _read_snapshot(db, row) -> bytes | None:
+        snapshot = db.execute(
+            "SELECT manifest FROM snapshot_content WHERE version_id = ?", (row["version_id"],)
+        ).fetchone()
+        return None if snapshot is None else snapshot["manifest"]
+
+    @staticmethod
+    def _insert_release(db, principal, command, request_identity, command_json, approval_id) -> sqlite3.Row:
+        publication_id = command.publication_id or uuid4().hex
+        version_id = uuid4().hex
+        if command.publication_id is None:
+            db.execute(
+                "INSERT INTO publications VALUES (?, ?, ?, NULL)",
+                (publication_id, principal.tenant_id, principal.actor_id),
+            )
+        db.execute(
+            "INSERT INTO releases VALUES (?, ?, ?, ?, ?)",
+            (version_id, publication_id, principal.actor_id, datetime.now(timezone.utc).isoformat(), approval_id),
+        )
+        db.executemany("INSERT INTO view_grants VALUES (?, ?)", [(version_id, actor) for actor in command.view_actor_ids])
+        db.execute("INSERT INTO release_requests VALUES (?, ?, ?, ?, ?)", (*request_identity, command_json, version_id))
+        return db.execute("SELECT * FROM releases WHERE version_id = ?", (version_id,)).fetchone()
+
+    @staticmethod
+    def _advance_release(db, release, manifest: bytes | None) -> None:
+        if manifest is not None:
+            db.execute("INSERT INTO snapshot_content VALUES (?, ?)", (release["version_id"], manifest))
+            if SnapshotStore._read_snapshot(db, release) != manifest:
+                raise sqlite3.DatabaseError("Snapshot content did not round-trip")
+        db.execute(
+            "UPDATE publications SET current_version_id = ? WHERE publication_id = ?",
+            (release["version_id"], release["publication_id"]),
+        )
 
     def release(self, principal: Principal, request_key: str, command: ReleaseCommand, load: ApprovalLoader) -> dict:
         if not principal.can_publish:
             raise PortalError(403, "publish_forbidden", "Publishing permission is required.")
         request_identity = (principal.tenant_id, principal.actor_id, request_key)
-        command_json = command.model_copy(
-            update={"view_actor_ids": sorted(command.view_actor_ids)}
-        ).model_dump_json()
+        # Keep the serialized field order used by existing idempotency receipts.
+        command_json = dumps({
+            "approval_id": command.approval_id,
+            "publication_id": command.publication_id,
+            "expected_current_version_id": command.expected_current_version_id,
+            "view_actor_ids": sorted(command.view_actor_ids),
+        }, separators=(",", ":"))
 
         # Read the replay record and current head from the same database snapshot.
         with closing(self._connect()) as db, db:
             db.execute("BEGIN")
             replay = self._replay(db, request_identity, command_json)
             if replay is not None:
-                return replay
+                return _metadata(replay)
             self._check_target(db, principal, command)
 
-        approved = load(principal, command.approval_id)
-        if approved is None:
-            raise _approval_not_found()
-        try:
-            table = ApprovedTable.model_validate(approved)
-            if (table.tenant_id, table.publisher_actor_id, table.approval_id) != (
-                principal.tenant_id, principal.actor_id, command.approval_id
-            ):
-                raise _approval_not_found()
-            manifest = encode_manifest(table.manifest)
-        except ValueError as exc:
-            raise PortalError(422, "invalid_snapshot", "The approved table does not match the snapshot contract.") from exc
+        manifest = self.approved_snapshot(principal, command.approval_id, load)
 
         # Recheck the command and head under the write lock after the approval lookup.
         with self._write() as db:
             replay = self._replay(db, request_identity, command_json)
             if replay is not None:
-                return replay
+                return _metadata(replay)
             self._check_target(db, principal, command)
-            publication_id = command.publication_id or uuid4().hex
-            version_id = uuid4().hex
-            if command.publication_id is None:
-                db.execute(
-                    "INSERT INTO publications VALUES (?, ?, ?, NULL)",
-                    (publication_id, principal.tenant_id, principal.actor_id),
-                )
-            db.execute(
-                "INSERT INTO releases VALUES (?, ?, ?, ?, ?)",
-                (version_id, publication_id, principal.actor_id, datetime.now(timezone.utc).isoformat(), command.approval_id),
+            row = self._insert_release(db, principal, command, request_identity, command_json, command.approval_id)
+            self._advance_release(db, row, manifest)
+            return _metadata(row)
+
+    @staticmethod
+    def approved_snapshot(principal: Principal, approval_id: str, load: ApprovalLoader) -> bytes:
+        approved = load(principal, approval_id)
+        if approved is None:
+            raise _approval_not_found()
+        try:
+            table = ApprovedTable.model_validate(approved)
+            if (table.tenant_id, table.publisher_actor_id, table.approval_id) != (
+                principal.tenant_id, principal.actor_id, approval_id
+            ):
+                raise _approval_not_found()
+            return encode_manifest(table.manifest)
+        except ValueError as exc:
+            raise PortalError(422, "invalid_snapshot", "The approved table does not match the snapshot contract.") from exc
+
+    def replay_report(self, principal: Principal, request_key: str, command_json: str) -> dict | None:
+        with closing(self._connect()) as db:
+            row = self._replay(
+                db, (principal.tenant_id, principal.actor_id, request_key), command_json
             )
-            db.execute("INSERT INTO snapshot_content VALUES (?, ?)", (version_id, manifest))
-            stored = db.execute("SELECT manifest FROM snapshot_content WHERE version_id = ?", (version_id,)).fetchone()
-            if stored is None or stored["manifest"] != manifest:
-                raise sqlite3.DatabaseError("Snapshot content did not round-trip")
-            db.executemany("INSERT INTO view_grants VALUES (?, ?)", [(version_id, actor) for actor in command.view_actor_ids])
-            db.execute("INSERT INTO release_requests VALUES (?, ?, ?, ?, ?)", (*request_identity, command_json, version_id))
-            db.execute("UPDATE publications SET current_version_id = ? WHERE publication_id = ?", (version_id, publication_id))
-            return _metadata(db.execute("SELECT * FROM releases WHERE version_id = ?", (version_id,)).fetchone())
+            return _metadata(row) if row is not None else None
+
+    def release_report(
+        self,
+        principal: Principal,
+        request_key: str,
+        command: "ReportRelease",
+        command_json: str,
+        assets: "list[ReportAsset]",
+        snapshot: bytes | None,
+    ) -> dict:
+        request_identity = (principal.tenant_id, principal.actor_id, request_key)
+        manifest = command.package.model_dump_json().encode()
+        files = []
+        for asset in assets:
+            summary = dumps(asset.describe(), ensure_ascii=False, separators=(",", ":"))
+            details = dumps(asset.metadata, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            files.append((asset.kind, summary, details, asset.content))
+        size = len(manifest) + len(snapshot or b"") + sum(
+            len(summary.encode()) + len(details.encode()) + len(content) for _, summary, details, content in files
+        )
+        with self._write() as db:
+            replay = self._replay(db, request_identity, command_json)
+            if replay is not None:
+                return _metadata(replay)
+            self._check_target(db, principal, command, report=True)
+            used = db.execute(
+                """SELECT count(*) AS versions, coalesce(sum(
+                          length(rp.manifest) + coalesce(length(s.manifest), 0) + coalesce((
+                          SELECT sum(length(CAST(a.summary AS BLOB)) + length(CAST(a.details AS BLOB)) + length(a.content))
+                          FROM report_assets a WHERE a.version_id = r.version_id), 0)), 0) AS bytes
+                   FROM report_packages rp
+                   JOIN releases r USING (version_id)
+                   JOIN publications p USING (publication_id)
+                   LEFT JOIN snapshot_content s USING (version_id)
+                   WHERE p.tenant_id = ?""",
+                (principal.tenant_id,),
+            ).fetchone()
+            if used["versions"] >= REPORT_VERSION_LIMIT or used["bytes"] + size > REPORT_STORAGE_LIMIT:
+                raise PortalError(422, "report_storage_limit", "The tenant's report storage limit has been reached.")
+            row = self._insert_release(db, principal, command, request_identity, command_json, command.review_token)
+            version_id = row["version_id"]
+            db.execute("INSERT INTO report_packages VALUES (?, ?)", (version_id, manifest))
+            for asset_id, summary, details, content in files:
+                db.execute("INSERT INTO report_assets VALUES (?, ?, ?, ?, ?)", (version_id, asset_id, summary, details, content))
+                stored = db.execute("SELECT summary, details, content FROM report_assets WHERE version_id = ? AND asset_id = ?",
+                                    (version_id, asset_id)).fetchone()
+                if stored is None or tuple(stored) != (summary, details, content):
+                    raise sqlite3.DatabaseError("Report asset did not round-trip")
+            self._advance_release(db, row, snapshot)
+            return _metadata(row)
 
     def list_visible(self, principal: Principal) -> list[dict]:
         with closing(self._connect()) as db:
@@ -310,18 +420,110 @@ class SnapshotStore:
     def resolve(self, principal: Principal, publication_id: str, version_id: str | None = None) -> dict:
         # A pinned reader must hold both the selected and current release's View grant.
         with closing(self._connect()) as db:
-            row = db.execute(
-                """SELECT r.*, s.manifest FROM publications p
+            db.execute("BEGIN")
+            row = self._visible_release(db, principal, publication_id, version_id)
+            snapshot = self._read_snapshot(db, row)
+            if snapshot is None:
+                if db.execute("SELECT 1 FROM report_packages WHERE version_id = ?", (row["version_id"],)).fetchone():
+                    raise _not_found()
+                raise sqlite3.DatabaseError("Released snapshot content is missing")
+        return {**_metadata(row), "manifest": TableSnapshot.model_validate_json(snapshot).model_dump()}
+
+    @staticmethod
+    def _visible_release(
+        db: sqlite3.Connection, principal: Principal, publication_id: str, version_id: str | None
+    ) -> sqlite3.Row:
+        row = db.execute(
+            """SELECT r.*, p.current_version_id FROM publications p
                    JOIN releases r ON r.publication_id = p.publication_id
                        AND r.version_id = COALESCE(?, p.current_version_id)
                    JOIN view_grants selected ON selected.version_id = r.version_id AND selected.actor_id = ?
                    JOIN view_grants current ON current.version_id = p.current_version_id AND current.actor_id = ?
-                   LEFT JOIN snapshot_content s ON s.version_id = r.version_id
                    WHERE p.publication_id = ? AND p.tenant_id = ?""",
-                (version_id, principal.actor_id, principal.actor_id, publication_id, principal.tenant_id),
-            ).fetchone()
+            (version_id, principal.actor_id, principal.actor_id, publication_id, principal.tenant_id),
+        ).fetchone()
         if row is None:
             raise _not_found()
-        if row["manifest"] is None:
-            raise sqlite3.DatabaseError("Released snapshot content is missing")
-        return {**_metadata(row), "manifest": TableSnapshot.model_validate_json(row["manifest"]).model_dump()}
+        return row
+
+    @staticmethod
+    def _report_metadata(row) -> dict:
+        source_app = row["source_app"] or {
+            "datahub": "devstream", "workspace": "devstream", "slipstream_export": "slipstream",
+        }.get(row["legacy_source"], "portal")
+        return {
+            **_metadata(row),
+            "title": row["title"],
+            "scope_label": row["scope_label"],
+            "as_of": row["as_of"],
+            "source_app": source_app,
+            "has_snapshot": bool(row["has_snapshot"]),
+            "assets": loads(row["assets"]),
+        }
+
+    @staticmethod
+    def _report_rows(db, where, args):
+        return db.execute(
+            """SELECT r.*,
+                      coalesce(json_extract(CAST(rp.manifest AS TEXT), '$.title'),
+                               json_extract(CAST(s.manifest AS TEXT), '$.title')) AS title,
+                      coalesce(json_extract(CAST(rp.manifest AS TEXT), '$.scope_label'),
+                               json_extract(CAST(s.manifest AS TEXT), '$.scope_label')) AS scope_label,
+                      coalesce(json_extract(CAST(rp.manifest AS TEXT), '$.as_of'),
+                               json_extract(CAST(s.manifest AS TEXT), '$.as_of')) AS as_of,
+                      json_extract(CAST(rp.manifest AS TEXT), '$.source_app') AS source_app,
+                      json_extract(CAST(s.manifest AS TEXT), '$.source.kind') AS legacy_source,
+                      s.version_id IS NOT NULL AS has_snapshot,
+                      (SELECT json_group_array(json(summary)) FROM report_assets a
+                       WHERE a.version_id = r.version_id) AS assets
+               FROM releases r
+               LEFT JOIN report_packages rp ON rp.version_id = r.version_id
+               LEFT JOIN snapshot_content s ON s.version_id = r.version_id
+               """ + where + " ORDER BY r.released_at DESC, r.publication_id",
+            args,
+        )
+
+    def list_reports(self, principal: Principal) -> list[dict]:
+        with closing(self._connect()) as db:
+            rows = self._report_rows(
+                db,
+                """JOIN publications p ON p.current_version_id = r.version_id
+                   JOIN view_grants g ON g.version_id = r.version_id AND g.actor_id = ?
+                   WHERE p.tenant_id = ?""",
+                (principal.actor_id, principal.tenant_id),
+            )
+            return [self._report_metadata(row) for row in rows]
+
+    def resolve_report(self, principal: Principal, publication_id: str, version_id: str | None) -> dict:
+        with closing(self._connect()) as db:
+            db.execute("BEGIN")
+            release = self._visible_release(db, principal, publication_id, version_id)
+            version = release["version_id"]
+            result = self._report_metadata(self._report_rows(db, "WHERE r.version_id = ?", (version,)).fetchone())
+            result["current_version_id"] = release["current_version_id"]
+            snapshot = self._read_snapshot(db, release)
+            result["snapshot"] = (
+                TableSnapshot.model_validate_json(snapshot).model_dump(exclude={"source"}) if snapshot else None
+            )
+            details = db.execute("SELECT asset_id, details FROM report_assets WHERE version_id = ?", (version,))
+            details_by_id = {row["asset_id"]: loads(row["details"]) for row in details}
+            for asset in result["assets"]:
+                asset.update(details_by_id[asset["asset_id"]])
+            return result
+
+    def download_asset(
+        self, principal: Principal, publication_id: str, version_id: str | None, asset_id: str
+    ) -> tuple[dict, bytes]:
+        with closing(self._connect()) as db:
+            db.execute("BEGIN")
+            release = self._visible_release(db, principal, publication_id, version_id)
+            asset = db.execute(
+                "SELECT summary, content FROM report_assets WHERE version_id = ? AND asset_id = ?",
+                (release["version_id"], asset_id),
+            ).fetchone()
+            if asset is None:
+                raise _not_found()
+            summary, content = loads(asset["summary"]), asset["content"]
+            if len(content) != summary["byte_length"] or sha256(content).hexdigest() != summary["sha256"]:
+                raise sqlite3.DatabaseError("Report asset integrity check failed")
+            return summary, content

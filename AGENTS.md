@@ -43,6 +43,9 @@ A direct user instruction to begin, start, resume, or implement a named phase is
 ## Ownership And Handoffs
 
 - Codex must not implement frontend or browser-visible UI unless the user explicitly authorizes it in the current session.
+- A Gemini frontend handoff is for the user to start in their designated Gemini desktop conversation. Codex prepares the Markdown handoff, shares its path, and waits for the user to bring back the implementation and verification evidence.
+- Codex must never launch, resume, or drive Gemini CLI, Antigravity CLI (`agy`), headless sessions, API calls, or another agent as a substitute for that desktop handoff. A request to use Gemini, an earlier workspace-access approval, or a failing client does not authorize a substitute. If the designated session is unavailable, report the blocker and pause the frontend work.
+- Attribute work to Gemini only when the user-designated session is confirmed as the source of the return. A tool name, an agent summary, or a worktree diff alone does not establish who wrote it.
 - The frontend owner works from one bounded handoff at a time. Follow the owner named by current status.
 - Confirm a real frontend gap and backend readiness from source before creating a frontend handoff. Never send speculative UI work or let the frontend owner invent backend contracts.
 - Store agent prompts in `project_docs/active/ai_hand_off/` unless the user explicitly requests the prompt in chat.

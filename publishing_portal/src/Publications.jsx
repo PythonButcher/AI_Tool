@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from './navigation.jsx';
 
 const api = '/api/publishing/v1';
@@ -16,6 +16,214 @@ async function request(path, { body, csrf, key, signal } = {}) {
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) throw new Error(result?.error || 'The publishing service is unavailable. Try again.');
   return result;
+}
+
+function safeReportError(body, fallback) {
+  return typeof body?.error === 'string' && body.error.trim() ? body.error.trim() : fallback;
+}
+
+export function useReports(session) {
+  const accountKey = session ? `${session.tenant_id}:${session.actor_id}` : '';
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState(() => ({
+    accountKey, status: accountKey ? 'loading' : 'idle', reports: [], error: '', errorCode: '',
+  }));
+  const mounted = useRef(true);
+  const seq = useRef(0);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    const id = ++seq.current;
+    if (!accountKey) {
+      setState({ accountKey: '', status: 'idle', reports: [], error: '', errorCode: '' });
+      return undefined;
+    }
+    const controller = new AbortController();
+    setState({ accountKey, status: 'loading', reports: [], error: '', errorCode: '' });
+
+    (async () => {
+      try {
+        const response = await fetch(api + '/reports', {
+          method: 'GET', credentials: 'same-origin', cache: 'no-store',
+          headers: { Accept: 'application/json' }, signal: controller.signal,
+        });
+        const body = await response.json().catch(() => null);
+        if (!mounted.current || controller.signal.aborted || id !== seq.current) return;
+        if (response.status === 200 && Array.isArray(body?.reports)) {
+          setState({ accountKey, status: 'ready', reports: body.reports, error: '', errorCode: '' });
+        } else if (response.status === 401) {
+          setState({
+            accountKey, status: 'unauthorized', reports: [],
+            error: safeReportError(body, 'Your session has expired. Sign in again to view private reports.'),
+            errorCode: body?.code || 'authentication_required',
+          });
+        } else {
+          setState({
+            accountKey, status: 'error', reports: [],
+            error: safeReportError(body, 'The publishing service is unavailable. Try again.'),
+            errorCode: body?.code || 'service_unavailable',
+          });
+        }
+      } catch {
+        if (!mounted.current || controller.signal.aborted || id !== seq.current) return;
+        setState({
+          accountKey, status: 'error', reports: [],
+          error: 'The publishing service is unavailable. Check that the local service is running and try again.',
+          errorCode: 'network_error',
+        });
+      }
+    })();
+
+    return () => controller.abort();
+  }, [accountKey, attempt]);
+
+  const retry = useCallback(() => setAttempt(value => value + 1), []);
+  const current = state.accountKey === accountKey
+    ? state
+    : { accountKey, status: accountKey ? 'loading' : 'idle', reports: [], error: '', errorCode: '' };
+  return { ...current, retry };
+}
+
+const REPORT_ROUTE = /^\/publications\/([a-f0-9]{32})(?:\/versions\/([a-f0-9]{32}))?$/;
+
+export function parseReportRoute(path) {
+  const normalized = typeof path === 'string' ? path.replace(/\/+$/, '') : '';
+  const match = REPORT_ROUTE.exec(normalized);
+  if (!match) return null;
+  return {
+    publicationId: match[1],
+    versionId: match[2] || null,
+    isPinned: Boolean(match[2]),
+  };
+}
+
+function parseReportDetail(body) {
+  if (!body || typeof body !== 'object') return null;
+  if (typeof body.publication_id !== 'string' || !body.publication_id) return null;
+  if (typeof body.version_id !== 'string' || !body.version_id) return null;
+  if (typeof body.title !== 'string' || !body.title) return null;
+  return body;
+}
+
+export function useReportDetail(session, path) {
+  const route = parseReportRoute(path);
+  const publicationId = route?.publicationId || '';
+  const versionId = route?.versionId || '';
+  const accountKey = session ? `${session.tenant_id}:${session.actor_id}` : '';
+  const requestKey = accountKey && publicationId
+    ? `${accountKey}:${publicationId}:${versionId || 'current'}`
+    : '';
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState(() => ({
+    requestKey,
+    status: requestKey ? 'loading' : 'idle',
+    report: null,
+    error: '',
+    errorCode: '',
+  }));
+  const mounted = useRef(true);
+  const seq = useRef(0);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    const id = ++seq.current;
+    if (!requestKey || !publicationId) {
+      setState({ requestKey: '', status: 'idle', report: null, error: '', errorCode: '' });
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const endpoint = versionId
+      ? `${api}/reports/${publicationId}/versions/${versionId}`
+      : `${api}/reports/${publicationId}`;
+
+    setState({ requestKey, status: 'loading', report: null, error: '', errorCode: '' });
+
+    (async () => {
+      try {
+        const response = await fetch(endpoint, {
+          method: 'GET',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        });
+        const body = await response.json().catch(() => null);
+        if (!mounted.current || controller.signal.aborted || id !== seq.current) return;
+
+        if (response.status === 200) {
+          const parsed = parseReportDetail(body);
+          if (parsed) {
+            setState({ requestKey, status: 'ready', report: parsed, error: '', errorCode: '' });
+          } else {
+            setState({
+              requestKey,
+              status: 'error',
+              report: null,
+              error: 'The publishing service returned an unreadable report response. Try again.',
+              errorCode: 'invalid_response',
+            });
+          }
+        } else if (response.status === 401) {
+          setState({
+            requestKey,
+            status: 'unauthorized',
+            report: null,
+            error: safeReportError(body, 'Your session has expired. Sign in again to view this report.'),
+            errorCode: body?.code || 'authentication_required',
+          });
+        } else if (response.status === 404) {
+          setState({
+            requestKey,
+            status: 'unavailable',
+            report: null,
+            error: 'The requested release is unavailable.',
+            errorCode: 'release_not_found',
+          });
+        } else {
+          setState({
+            requestKey,
+            status: 'error',
+            report: null,
+            error: safeReportError(body, 'The publishing service is unavailable. Try again.'),
+            errorCode: body?.code || 'service_unavailable',
+          });
+        }
+      } catch {
+        if (!mounted.current || controller.signal.aborted || id !== seq.current) return;
+        setState({
+          requestKey,
+          status: 'error',
+          report: null,
+          error: 'The publishing service is unavailable. Check that the local service is running and try again.',
+          errorCode: 'network_error',
+        });
+      }
+    })();
+
+    return () => controller.abort();
+  }, [requestKey, publicationId, versionId, attempt]);
+
+  const retry = useCallback(() => setAttempt(value => value + 1), []);
+  const current = state.requestKey === requestKey
+    ? state
+    : {
+      requestKey,
+      status: requestKey ? 'loading' : 'idle',
+      report: null,
+      error: '',
+      errorCode: '',
+    };
+
+  return { ...current, route, retry };
 }
 
 function usePublicationData(path) {
@@ -38,21 +246,6 @@ function LoadingPublication({ state }) {
   return state.loading ? <p role="status">Loading…</p> : <div>
     <p role="alert">{state.error}</p><button className="button secondary" onClick={state.retry}>Retry</button>
   </div>;
-}
-
-export function PrivateLibrary({ query }) {
-  const state = usePublicationData('/publications');
-  const matches = state.data?.publications.filter(report =>
-    `${report.title} ${report.scope_label}`.toLowerCase().includes(query.trim().toLowerCase()));
-  return <section className="publication-panel" aria-labelledby="private-publications">
-    <h2 id="private-publications">Published reports</h2>
-    {!matches ? <LoadingPublication state={state} /> : matches.length ? <ul className="publication-list">
-      {matches.map(report => <li key={report.publication_id}>
-        <Link href={'/publications/' + report.publication_id}>{report.title}</Link>
-        <span>{report.scope_label} · As of {report.as_of}</span>
-      </li>)}
-    </ul> : <p>{query.trim() ? 'No published reports match this search.' : 'No published reports are shared with you yet.'}</p>}
-  </section>;
 }
 
 function SnapshotTable({ manifest, limit = 100 }) {

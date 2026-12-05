@@ -1,8 +1,10 @@
 # Datastream Publishing Portal
 
-The Publishing Portal Library shows private reports shared with the signed-in account. The built-in **Monthly Operating Expenses** sample is available with the Portal alone.
+The Publishing Portal opens to **Reports**, the list of private publications shared with the signed-in account. Search report names and scope, filter by format and source, or sort by release date.
 
-For Hub sign-in and publishing from Devstream or Slipstream, use the [Datastream Windows launcher](../README.md#run-the-local-datastream-platform-on-windows). It starts the services together. Sign in at the Hub and open the Portal from its app card. The Reader Workspace keeps personal working notes and follow-ups in the browser profile. The Portal Library shows published table snapshots based on the account's View grants. See the [private snapshot contract](../project_docs/active/contracts/publishing_portal_table_snapshot.md) for release and version behavior.
+For Hub sign-in and table snapshot publishing from Devstream or Slipstream, use the [Datastream Windows launcher](../Launch-Datastream.cmd). It starts the services together. Sign in at the Hub and open the Portal from its app card. The Reader Workspace keeps personal working notes and follow-ups in the browser profile. See the [private snapshot contract](../project_docs/active/contracts/publishing_portal_table_snapshot.md) for the snapshot publishing flow.
+
+The [private reports contract](../project_docs/active/contracts/publishing_portal_reports.md) covers workbook and RDL intake and file delivery. From the repository root, run `python -m pytest -q tests/test_publishing_portal_reports.py` with loopback networking available to verify the API using real files and disposable publisher and reader accounts. Restart the publishing service after updating its backend code so it loads the report routes.
 
 ## Run the Portal separately on Windows
 
@@ -35,7 +37,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open the [Library](http://127.0.0.1:5174/) in two separate browser profiles. Use **Account** to sign in as `dev` in one and `user` in the other. Keep `127.0.0.1` in the address bar so each profile continues to use its own cookie for that host. Vite proxies session requests to the publishing service. Use Ctrl+C in both terminals when finished. Stop Vite before running `npm.cmd ci` again or switching to the production preview so Windows can release the esbuild executable.
+Open [Reports](http://127.0.0.1:5174/) in two separate browser profiles. Use **Account** to sign in as `dev` in one and `user` in the other. Keep `127.0.0.1` in the address bar so each profile continues to use its own cookie for that host. Vite proxies session requests to the publishing service. Use Ctrl+C in both terminals when finished. Stop Vite before running `npm.cmd ci` again or switching to the production preview so Windows can release the esbuild executable.
 
 If port 5174 is occupied, run `npm.cmd run dev -- --port 5176` with an available Portal port and use the URL Vite prints in both profiles. The publishing service still uses port 5175.
 
@@ -47,14 +49,12 @@ npm.cmd test
 npm.cmd run preview
 ```
 
-Run these commands from `publishing_portal`. The build writes a static site to `dist/`. The tests start a temporary preview on a free port, mock session responses and use installed Google Chrome. To use a different Chromium executable, set `CHROME_PATH` to its full path. The last command serves the production build at the Library URL above and proxies to the same local backend.
+Run these commands from `publishing_portal`. The build writes a static site to `dist/`. The tests start a temporary preview on a free port, mock service responses and use installed Google Chrome. To use a different Chromium executable, set `CHROME_PATH` to its full path. The last command serves the production build at the Reports URL above and proxies to the same local backend.
 
-For static hosting, serve this app at the origin root and rewrite page requests such as `/reports/monthly-operating-expenses` to `/index.html`. Serve assets as files. Vite's dev and preview servers already support those direct links.
+For static hosting, serve this app at the origin root and rewrite page requests such as `/publications/{publication_id}/versions/{version_id}` to `/index.html`. Serve built static assets as files and proxy the publishing API to the Portal service. Vite's dev and preview servers already support those direct links.
 
-## Sample data and boundaries
+## Report formats
 
-The Library searches report titles, descriptions, collections and frequency. The report URL carries the selected month and mode, so a link to the [February table](http://127.0.0.1:5174/reports/monthly-operating-expenses?mode=table&period=2026-02) reopens that exact view. All six months use the June 30, 2026 snapshot. June's five cost centers total **$128,450 actual**, **$132,000 budget** and **$3,550 remaining**.
+Reports can contain a typed table snapshot, an approved Excel workbook, or an SSRS 2016 RDL definition. A release may include a snapshot alongside its files. Workbook previews cover supported worksheet cells, and downloads contain the approved original file. RDL definitions are available for inspection and download. They require a compatible Reporting Services environment for rendering or execution.
 
-The local snapshot in `src/fixtures.js` supplies the report metadata, numeric rows and monthly totals. Dashboard, Table and Print read the selected month from that same snapshot. Print opens the browser's print dialog and uses a paper stylesheet.
-
-Fulfillment Performance and Sales Pipeline Coverage provide sample catalog entries. Private table snapshots have direct current and version links. They appear under **Published reports** when the signed-in account has access. A publisher can select columns and an optional exact-match filter for a saved Devstream dataset or open a Slipstream CSV. Production sign-in, scheduled refresh and managed exports remain part of the roadmap.
+Use the stable report link to open the current release or a pinned link to open a particular version. The Portal verifies your account's access each time it opens a report or serves a file.

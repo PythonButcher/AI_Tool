@@ -299,7 +299,7 @@ def check_execution_status(root: Path, authorization: dict[str, Any], errors: li
         expected_continuation = "CONTINUE"
     elif owner.casefold() == "antigravity":
         expected_continuation = "WAIT_FOR_AGENT"
-    elif owner.casefold() == "user" or lifecycle == "AWAITING USER ACCEPTANCE":
+    elif owner.casefold() in {"user", "gemini"} or lifecycle == "AWAITING USER ACCEPTANCE":
         expected_continuation = "WAIT_FOR_USER"
     elif lifecycle == "BLOCKED":
         expected_continuation = "BLOCKED"
@@ -327,18 +327,19 @@ def check_handoffs(root: Path, owner: str, frontend_readiness: str, errors: list
     handoffs = sorted(path for path in directory.glob("*.md") if path.name.casefold() != "readme.md") if directory.exists() else []
     status_text = _read(root, STATUS_RELATIVE) if (root / STATUS_RELATIVE).exists() else ""
     active_handoff = _field(status_text, "Active Handoff") or ""
-    if owner.casefold() == "antigravity":
+    frontend_owner = owner.casefold() in {"antigravity", "gemini"}
+    if frontend_owner:
         if frontend_readiness not in {"backend_contract_ready", "frontend_repair_only"}:
-            errors.append("Antigravity ownership requires backend_contract_ready or frontend_repair_only readiness.")
+            errors.append(f"{owner} ownership requires backend_contract_ready or frontend_repair_only readiness.")
         if len(handoffs) != 1:
-            errors.append("Antigravity ownership requires exactly one bounded active handoff.")
+            errors.append(f"{owner} ownership requires exactly one bounded active handoff.")
     elif handoffs and "returned for Codex review" not in active_handoff:
         errors.append("An implementation handoff may remain with Codex/User only when status records it as returned for Codex review.")
     if frontend_readiness == "frontend_repair_only" and handoffs:
         text = handoffs[0].read_text(encoding="utf-8", errors="replace")
         if "REPAIR REQUIRED" not in text or not re.search(r"^## Repair Blocker\s*$", text, flags=re.MULTILINE):
             errors.append("frontend_repair_only requires REPAIR REQUIRED and a Repair Blocker section.")
-    if len(handoffs) == 1 and owner.casefold() == "antigravity":
+    if len(handoffs) == 1 and frontend_owner:
         errors.extend(validate_frontend_handoff_worktree(root, handoffs[0], require_changes=False))
     elif len(handoffs) == 1 and "returned for Codex review" in active_handoff:
         errors.extend(validate_frontend_handoff_worktree(root, handoffs[0], require_changes=True))
@@ -520,6 +521,16 @@ def validate_frontend_handoff_worktree(
     changed_frontend.update(
         _git_lines(root, ["git", "ls-files", "--others", "--exclude-standard", "--", *FRONTEND_PATHSPECS])
     )
+    # An active handoff can share a dirty checkout with already-reviewed files.
+    # A pathname exemption would hide subsequent edits to those files.
+    if (root / AUTHORIZATION_RELATIVE).is_file():
+        baseline = load_authorization(root, errors).get("frontend_handoff_baseline", {})
+        if not isinstance(baseline, dict):
+            errors.append("frontend_handoff_baseline must map preserved paths to SHA-256 digests.")
+        else:
+            preserved = {relative for relative in changed_frontend if relative in baseline
+                         and (root / relative).is_file() and _sha256(root / relative) == baseline[relative]}
+            changed_frontend.difference_update(preserved.difference(targets))
     outside = sorted(changed_frontend.difference(targets))
     if outside:
         errors.append("Frontend changes exceed the active handoff targets: " + ", ".join(outside))

@@ -7,6 +7,7 @@ This folder contains deferred Codex-authored audits, plans, and goal records. Th
 | Three-project data platform | [Five platform capabilities](three_project_data_platform_review.md) | Ranked product capabilities, how the projects fit together, and a first release to test. |
 | Business self-service and app integration | [Datastream business integration goal](datastream_business_integration_goal.md) | Deferred prompt for a governed pilot across Devstream, Slipstream, and Context Ledger. |
 | Publishing Portal | [Product roadmap](datastream_publishing_portal_standalone_application_build_plan.md) | Local private publishing and remaining managed reporting and delivery scope. |
+| Publishing Portal rebuild | [Portal-first implementation plan](publishing_portal_reports_rebuild.md) | Real report library, Excel and RDL intake, Gemini redesign, and the sequenced Devstream publishing chat. |
 | Account visibility and login memory | [Login and account visibility](context_engineering_and_login_memory_plan.md#account-group-and-workspace-visibility) | Account and group separation, resource visibility, and governed personal context. |
 | Semantic Model Builder | [Research and roadmap](semantic_model_builder_plan.md) | Data Model authoring, flat-file star schemas, business definition import, and versioned Data Hub models. |
 | Agent handoff orchestration | `codex_antigravity_handoff_orchestration_plan.md` | Deferred harness protocol for Codex and Antigravity coordination. |

@@ -1,24 +1,36 @@
 # Project Execution Status
 
-## Current Gate: Local Datastream Hub and Reader Workspace
+## Current Gate: Publish Devstream reports to the Portal
 
-- **Current Gate**: Local Datastream Hub and Reader Workspace
+- **Current Gate**: Publish Devstream reports to the Portal
 - **Roadmap Phase**: Phase 2
-- **Phase State**: `AWAITING USER ACCEPTANCE`
-- **What This State Means**: The local Hub, role-based routing, private publishing flow, and Reader Workspace are implemented. Final browser acceptance remains with the user.
-- **Current Milestone**: Hub and Reader Workspace decision
+- **Phase State**: `IN PROGRESS`
+- **What This State Means**: Connect approved saved datasets and selected Analytics results to the private Portal.
+- **Current Milestone**: Step 1: Connect the Devstream publisher workflow
 - **Automatic Continuation**: `WAIT_FOR_USER`
-- **Current Owner**: User
+- **Current Owner**: Gemini
 - **Backend Readiness**: `backend_contract_ready`
-- **Frontend Readiness**: `not_applicable`
-- **Required Action**: Await the user's browser decision or choice of follow-up in chat.
+- **Frontend Readiness**: `backend_contract_ready`
+- **Required Action**: Run the active frontend handoff in the designated Gemini desktop conversation and return the evidence to Codex.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
-- **Roadmap**: `project_docs/active/future/codex/datastream_publishing_portal_standalone_application_build_plan.md` (Section 2)
-- **Active Handoff**: None.
-- **Latest Verification**: On December 4, all 23 React app tests and 20 publishing backend tests passed. The React suite needed a longer timeout for one dataset test. The Portal browser suite could not reach its loopback server in the sandbox. The December 3 Chrome evidence covers the initial landing, role transitions, publishing from Devstream and Slipstream, Portal reading, and shared sign-out.
+- **Roadmap**: `project_docs/active/future/codex/publishing_portal_reports_rebuild.md`
+- **Active Handoff**: `project_docs/active/ai_hand_off/devstream_report_publishing.md`
+- **Latest Verification**: 37 focused producer, Portal and launcher tests passed. The producer integration uses real HTTP, recovers a lost release receipt, and confirms stable and pinned reads and exact downloads for the separate reader after Devstream stops.
 
-The signed-out Hub has a polished landing with an optional dark-mode snow effect. The reader Hub opens Slipstream and Publishing Portal and provides Working Notes, a Follow-Up Tracker, and a customizable tool dock. Notes, follow-ups, and dock settings use account-keyed storage in the local browser profile. The [Windows setup guide](../../../README.md#run-the-local-datastream-platform-on-windows) describes the live workflow.
+## Publishing Portal Engineering Verification
+
+The [Reports contract](../contracts/publishing_portal_reports.md) specifies intake through POST /api/publishing/v1/reports/review and /api/publishing/v1/reports/releases, plus authorized listing, version reads and attachments. The test fixture generator and disposable launch live in `tests/run_datastream_platform_browser.py`. Run the usual local [Windows startup launcher](../datastream_windows_startup.md) or use the [standalone Portal launch instructions](../../../publishing_portal/README.md). The user owns browser acceptance.
+
+## Pending Windows Startup Acceptance
+
+The user owns the decision on [one-click startup](../datastream_windows_startup.md). Twenty-seven focused Python tests passed, including local account reuse and simulated dependency setup. A Windows Chrome run passed with disposable data. The user's existing services stayed running.
+
+## Pending Hub and Reader Workspace Acceptance
+
+The user owns browser acceptance for the Hub, role routing, private publishing and the Reader Workspace. On December 4, 23 React app tests and 20 publishing backend tests passed. The December 3 Chrome check covered landing, sign-in, publishing from Devstream and Slipstream, Portal reading, and shared sign-out.
+
+The signed-out Hub has a polished landing with an optional dark-mode snow effect. The reader Hub opens Slipstream and Publishing Portal and provides Working Notes, a Follow-Up Tracker, and a customizable tool dock. Notes, follow-ups, and dock settings use account-keyed storage in the local browser profile.
 
 See [next-work options](../future/next_work_options.md) for candidate follow-ups.
 

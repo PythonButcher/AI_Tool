@@ -20,7 +20,7 @@ Start from `project_docs/active/agent_harness/templates/ANTIGRAVITY_FRONTEND_HAN
 
 When frontend work is needed, Codex must write a focused frontend-agent handoff that names the files to inspect, the backend truth, the acceptance behavior, the constraints, and the status-doc requirement.
 
-The handoff file is the automation surface. Each active handoff must contain one clear `Goal:` prompt near the top so Antigravity's `auto-handoff-execution` skill can read the file and execute the task without the user copying a prompt from chat.
+Each active handoff starts with a clear `Goal:`. For a Gemini assignment, Codex shares the file path and waits for the user to run it in their designated Gemini desktop conversation and return the results. Codex must never dispatch the handoff through a CLI, headless process, API, or substitute agent. Follow the [frontend guardrail](../rules/CODEX_FRONTEND_GUARDRAIL_READ_FIRST.md) for routing and attribution.
 
 If the handoff is for a failed or incomplete frontend-agent implementation, replace the original assignment with a standalone repair handoff of at most 120 lines. Put `Goal:` first, then `REPAIR REQUIRED` and a short `Repair Blocker` section. Name the exact source file and handler, the response that owns each field, responses that omit it, one named regression test, and the return evidence. Do not retain the original long assignment beneath the repair instructions.
 

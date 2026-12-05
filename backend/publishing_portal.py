@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 from secrets import token_urlsafe
 import sqlite3
+from time import time
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
@@ -26,7 +27,7 @@ from backend.datastream_accounts import (
 from backend.db.backend_db import get_db_connection
 from backend.repositories.saved_dataset_repository import get_saved_dataset
 from backend.services.saved_datasets import open_dataset
-from publishing_portal.backend.api import create_app
+from publishing_portal.backend.api import PortalRequest, create_app
 from publishing_portal.backend.snapshots import (
     ApprovedTable, Column, Fingerprint, Id, Label, PortalError, Principal,
     StrictModel, TableSnapshot, encode_manifest,
@@ -76,7 +77,7 @@ class SelectionApproval(SelectionRequest):
     reviewed_sha256: Fingerprint
 
 
-class PublishingRequest(Request):
+class PublishingRequest(PortalRequest):
     @property
     def max_content_length(self) -> int | None:
         if self.endpoint in {"preview_selection", "approve_selection"}:
@@ -230,6 +231,12 @@ class ApprovalStore:
                     reviewed_sha256 TEXT NOT NULL
                 )
             """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS report_approval_expiry (
+                    id TEXT PRIMARY KEY,
+                    expires_at REAL NOT NULL
+                )
+            """)
 
     def approve(self, spec: ApprovalSpec, settings: PilotSettings, reviewed_sha256: str) -> str:
         manifest = encode_manifest(preview(spec, settings))
@@ -238,20 +245,36 @@ class ApprovalStore:
             raise ApprovalError("The table or approval scope changed. Review a fresh preview.")
         return self.save(spec.tenant_id, spec.publisher_actor_id, manifest, digest)
 
-    def save(self, tenant_id: str, publisher_actor_id: str, manifest: bytes, digest: str) -> str:
+    def save(self, tenant_id: str, publisher_actor_id: str, manifest: bytes, digest: str,
+             *, expires_at: float | None = None) -> str:
         approval_id = uuid4().hex
         with closing(sqlite3.connect(self.path)) as connection, connection:
+            if expires_at is not None:
+                now = time()
+                connection.execute("DELETE FROM approved_tables WHERE id IN "
+                                   "(SELECT id FROM report_approval_expiry WHERE expires_at <= ?)", (now,))
+                connection.execute("DELETE FROM report_approval_expiry WHERE expires_at <= ?", (now,))
+                connection.execute("INSERT INTO report_approval_expiry VALUES (?, ?)", (approval_id, expires_at))
             connection.execute(
                 "INSERT INTO approved_tables VALUES (?, ?, ?, ?, ?)",
                 (approval_id, tenant_id, publisher_actor_id, manifest, digest),
             )
         return approval_id
 
+    def discard_report(self, approval_id: str) -> None:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            deleted = connection.execute("DELETE FROM report_approval_expiry WHERE id = ?", (approval_id,))
+            if deleted.rowcount:
+                connection.execute("DELETE FROM approved_tables WHERE id = ?", (approval_id,))
+
     def load(self, principal: Principal, approval_id: str) -> ApprovedTable | None:
         with closing(sqlite3.connect(self.path)) as connection:
             row = connection.execute(
-                "SELECT manifest FROM approved_tables WHERE id = ? AND tenant_id = ? AND publisher_actor_id = ?",
-                (approval_id, principal.tenant_id, principal.actor_id),
+                "SELECT manifest FROM approved_tables AS approval "
+                "LEFT JOIN report_approval_expiry AS expiry ON expiry.id = approval.id "
+                "WHERE approval.id = ? AND tenant_id = ? AND publisher_actor_id = ? "
+                "AND (expiry.expires_at IS NULL OR expiry.expires_at > ?)",
+                (approval_id, principal.tenant_id, principal.actor_id, time()),
             ).fetchone()
         if row is None:
             return None
@@ -289,6 +312,8 @@ def create_pilot_app(settings_file: Path, approvals_db: Path, releases_db: Path)
         database_path=releases_db,
         resolve_identity=resolve_identity,
         load_approved_table=load,
+        report_review_key=settings.test_accounts.session_secret.encode("ascii") if settings.test_accounts else None,
+        local_report_tenant=settings.test_accounts.tenant_id if settings.test_accounts else None,
     )
     app.request_class = PublishingRequest
     review_key = (settings.test_accounts.session_secret if settings.test_accounts else token_urlsafe(32)).encode("ascii")

@@ -174,6 +174,16 @@ class StatusAndHandoffTests(unittest.TestCase):
         self.assertTrue(any("requires backend_contract_ready" in error for error in errors))
         self.assertTrue(any("exactly one" in error for error in errors))
 
+    def test_gemini_handoff_waits_for_user_and_requires_a_bounded_assignment(self) -> None:
+        temporary = self._status_root(status_text(**{"Current Owner": "Gemini", "Automatic Continuation": "`WAIT_FOR_USER`"}))
+        with temporary:
+            root = Path(temporary.name)
+            errors: list[str] = []
+            harness_validation.check_execution_status(root, valid_authorization(), errors)
+            self.assertEqual(errors, [])
+            harness_validation.check_handoffs(root, "Gemini", "backend_contract_ready", errors)
+            self.assertEqual(errors, ["Gemini ownership requires exactly one bounded active handoff."])
+
     def test_repair_requires_visible_blocker(self) -> None:
         temporary = self._status_root(status_text(**{"Active Handoff": "`project_docs/active/ai_hand_off/repair.md`"}))
         with temporary:

@@ -18,7 +18,7 @@ This file is the active navigation hub. If this file conflicts with an archived 
 
 ## Current Direction
 
-Datastream Hub connects local test sign-in to Devstream, Slipstream, and Publishing Portal. Readers use a dedicated workspace with local notes and follow-ups alongside the two reader apps. The [Windows setup guide](../../README.md#run-the-local-datastream-platform-on-windows) explains how to run the platform.
+Datastream Hub connects local test sign-in to Devstream, Slipstream, and Publishing Portal. Readers use a dedicated workspace with local notes and follow-ups alongside the two reader apps. The [Windows startup roadmap](datastream_windows_startup.md) describes the launcher.
 
 AI Chat is a BI-first NLP workspace. Grounded answers, semantic-model reasoning, tables, charts, conversational refinements, artifact inspection, and BI exports are the active product scope.
 
@@ -45,7 +45,7 @@ The user accepted the shared dark theme. AI Chat's model routing, layout and con
 | PostgreSQL workspace | `project_docs/active/contracts/postgres_workspace.md` | Database discovery, selected snapshots, and reopening saved models |
 | Multiple-source relationship contract | `project_docs/active/contracts/multiple_data_source_relationships.md` | Relationship persistence, validation, diagnostics, and activation truth |
 | Project active gate | `project_docs/active/active_gate/README.md` | The only active work workspace |
-| Publishing Portal | [Private table snapshot contract](contracts/publishing_portal_table_snapshot.md) · [Build plan](future/codex/datastream_publishing_portal_standalone_application_build_plan.md) | Local pilot and longer-term reporting scope |
+| Publishing Portal | [Private reports contract](contracts/publishing_portal_reports.md) · [Private table snapshot contract](contracts/publishing_portal_table_snapshot.md) | Private report packages and snapshot compatibility |
 | Saved datasets | `project_docs/active/saved_datasets/README.md` | Named persistence, governed activation, and integration order |
 | Semantic Model Builder | `project_docs/active/semantic_models/README.md` | Dataset-scoped validation, named revisions, and delivery order |
 | Analytics product rebuild | `project_docs/active/analytics/README.md` | Product requirements and verification scope |

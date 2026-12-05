@@ -1,7 +1,9 @@
 """Run the Windows browser smoke test for the local platform with disposable data."""
 
 import argparse
+from base64 import b64encode
 from contextlib import ExitStack
+from datetime import date
 from io import BytesIO
 import json
 import os
@@ -15,6 +17,33 @@ from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def make_report_files() -> dict[str, tuple[str, bytes]]:
+    """Create the same report files for the contract and browser smoke tests."""
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Ledger"
+    sheet.append(["Account", "Amount", "As of", "Computed"])
+    sheet.append(["00019", 12.50, date(2026, 11, 30), "=B2*2"])
+    sheet.append(["00020", 2, date(2026, 11, 29), None])
+    workbook.create_sheet("Reference").append(["Currency", "USD"])
+    stream = BytesIO()
+    workbook.save(stream)
+    definition = """<?xml version="1.0" encoding="utf-8"?>
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition">
+  <ReportSections>
+    <ReportSection>
+      <Body><Height>1in</Height></Body><Width>6in</Width><Page />
+    </ReportSection>
+  </ReportSections>
+  <ReportParameters>
+    <ReportParameter Name="Period"><DataType>DateTime</DataType></ReportParameter>
+  </ReportParameters>
+</Report>""".encode()
+    return {"excel": ("Ledger.xlsx", stream.getvalue()), "rdl": ("Ledger.rdl", definition)}
 
 
 def seed(workspace: Path) -> None:
@@ -93,6 +122,11 @@ def exercise(slipstream: Path, hub_only: bool) -> None:
                         with socket.socket() as probe:
                             if probe.connect_ex(("127.0.0.1", port)) == 0:
                                 raise RuntimeError("A companion is listening during the Hub-only browser test.")
+                else:
+                    config["report_files"] = {
+                        kind: {"filename": filename, "base64": b64encode(content).decode("ascii")}
+                        for kind, (filename, content) in make_report_files().items()
+                    }
                 browser = ROOT / "publishing_portal/test" / ("hub-browser.mjs" if hub_only else "platform-browser.mjs")
                 subprocess.run(["node", str(browser)], input=json.dumps({**config, "passwords": passwords}),
                                text=True, cwd=ROOT, check=True, timeout=120)

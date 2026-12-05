@@ -74,7 +74,7 @@ export const PLATFORM_APPLICATIONS = [
     name: 'Publishing Portal',
     eyebrow: 'Business reporting',
     description:
-      'Open published dashboards, Excel-style tables, and print views with versioned links.',
+      'Browse private reports with approved Excel workbooks, RDL definitions, and table snapshots.',
     iconKey: 'publishing-portal',
     featured: false,
     localLaunch: { startup: 'Start Datastream locally to run the Publishing Portal and shared sign-in service.' },
@@ -199,7 +199,7 @@ export const CONTEXT_TOPICS = [
       'Devstream (available): active studio for tables, semantic models, BI Chat, and local ML.',
       'Slipstream: inspect source documents and export ledger rows for analysis in Devstream. Local launch requires setup.',
       'Context Ledger (planned): governed Blueprints with source receipts.',
-      'Publishing Portal: open private table snapshots released from Devstream or Slipstream.',
+      'Publishing Portal: browse private reports with table snapshots released from Devstream or Slipstream, plus approved Excel workbook and RDL uploads served by the Portal.',
     ],
     relatedGuideId: 'first-dataset',
   },
@@ -266,15 +266,15 @@ export const CONTEXT_TOPICS = [
   {
     id: 'publishing-reuse',
     label: 'Publishing Portal',
-    status: 'Planned',
-    availableNow: false,
-    title: 'Versioned dashboards and Excel-style reports for teams',
+    status: 'Available locally',
+    availableNow: true,
+    title: 'Private reports with approved files and snapshots',
     summary:
-      'Open released table snapshots from the Hub or a direct link. The Portal checks the reader’s access to each report.',
+      'Open the Reports library from the Hub or a direct link. The Portal verifies account access to each released report and version.',
     points: [
-      'Interactive Table mode with sticky headers, variance comparisons, subtotals, and saved personal views.',
-      'Formatted .xlsx workbook exports preserving column types, filters, and publication release metadata.',
-      'Independent View, Download, Build, and Manage permissions evaluated per link and revision.',
+      'Search private reports by title and scope, filter by format and source, and sort by release date.',
+      'Inspect approved table snapshots, Excel (.xlsx) workbooks, and SSRS RDL definitions under current or pinned links.',
+      'Server-enforced tenant and account access checks govern every report view and attachment download.',
     ],
     relatedGuideId: 'model-analytics',
   },
@@ -370,7 +370,7 @@ export const READER_TASK_PRIORITIES = [
 
 export const READER_APP_SPECS = {
   slipstream: ['Source documents', 'Page-level trace', 'Ledger checks'],
-  'publishing-portal': ['Versioned snapshots', 'Interactive tables', 'Print & Excel views'],
+  'publishing-portal': ['Private reports', 'Excel & RDL files', 'Versioned snapshots'],
 };
 
 export const READER_REPORT_ROWS = [
