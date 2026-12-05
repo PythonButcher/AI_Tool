@@ -1003,3 +1003,24 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.rd-top-nav-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rd-print-btn {
+  min-height: 28px;
+}
+
+@media print {
+  .rd-top-nav,
+  .rd-links-bar,
+  .rd-preview-controls,
+  .rd-pager,
+  .rd-asset-actions {
+    display: none !important;
+  }
+}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, Check, CircleAlert, Clock, Copy, Link2, Lock, RefreshCw, SearchX,
+  ArrowLeft, Check, CircleAlert, Clock, Copy, Link2, Lock, Printer, RefreshCw, SearchX,
 } from 'lucide-react';
 import { Link } from './navigation.jsx';
 import { useReportDetail } from './Publications.jsx';
@@ -302,10 +302,15 @@ export default function ReportDetail({
         <Link className="rd-back-link" href="/">
           <ArrowLeft size={15} aria-hidden="true" /> Back to Reports
         </Link>
-        <span className={'rd-version-badge' + (!isCurrentVersion ? ' is-historical' : '')}>
-          {isPinnedRoute ? <Clock size={13} aria-hidden="true" /> : <Link2 size={13} aria-hidden="true" />}
-          {versionBadge}
-        </span>
+        <div className="rd-top-nav-right">
+          <button type="button" className="text-action rd-print-btn" onClick={() => window.print()}>
+            <Printer size={13} aria-hidden="true" /> Print report
+          </button>
+          <span className={'rd-version-badge' + (!isCurrentVersion ? ' is-historical' : '')}>
+            {isPinnedRoute ? <Clock size={13} aria-hidden="true" /> : <Link2 size={13} aria-hidden="true" />}
+            {versionBadge}
+          </span>
+        </div>
       </div>
 
       {!isCurrentVersion && (

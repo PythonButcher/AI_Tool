@@ -864,3 +864,115 @@ test('serves pinned download links, safe identical 404 for missing/denied, 401/5
   await heading('Vendor credit reconciliation').waitFor();
   assert.equal(await page.getByRole('heading', { name: 'Approved November ledger', level: 1 }).count(), 0);
 });
+
+test('KPI format summary cards, quick-download row links, and direct Excel/RDL Publish Report flow work end to end', async () => {
+  await mockPortalApi(page, { session: devSession, reports: sampleReports });
+  const reviewRequests = [];
+  const releaseRequests = [];
+
+  await page.route('**/api/publishing/v1/reports/review', route => {
+    reviewRequests.push({
+      csrf: route.request().headers()['x-datastream-csrf'],
+    });
+    return route.fulfill(json(200, {
+      package: {
+        title: 'Direct Upload Pack',
+        scope_label: 'Direct portal upload',
+        as_of: '2026-12-05',
+        source_app: 'portal',
+      },
+      view_actor_ids: ['user'],
+      assets: [
+        {
+          asset_id: 'excel',
+          kind: 'excel',
+          filename: 'pack.xlsx',
+          media_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          byte_length: EXCEL_FIXTURE_BYTES.length,
+          sha256: 'a'.repeat(64),
+          workbook: { sheets: [{ name: 'Summary', row_count: 10, column_count: 4, truncated: false }] },
+        },
+      ],
+      snapshot_sha256: null,
+      review_token: 'b'.repeat(64),
+    }));
+  });
+
+  await page.route('**/api/publishing/v1/reports/releases', route => {
+    releaseRequests.push({
+      csrf: route.request().headers()['x-datastream-csrf'],
+      idempotencyKey: route.request().headers()['idempotency-key'],
+    });
+    return route.fulfill(json(201, {
+      schema_version: 1,
+      publication_id: LEDGER_ID,
+      version_id: LEDGER_VERSION,
+      publisher_actor_id: 'dev',
+      released_at: '2026-12-05T02:00:00Z',
+    }));
+  });
+
+  await page.goto('/');
+  await heading('Reports').waitFor();
+
+  // KPI format cards toggle format filters live
+  const kpiGroup = page.getByRole('group', { name: 'Report format summary' });
+  await kpiGroup.getByRole('button', { name: /Excel workbooks/ }).click();
+  const list = page.getByRole('region', { name: 'Reports' }).getByRole('list', { name: 'Reports' });
+  assert.deepEqual(await list.locator('h3 a').allTextContents(), ['Approved November ledger']);
+
+  // Direct quick-download link on the report list row delivers exact bytes
+  const quickDownload = list.getByRole('link', { name: 'Download approved-november-ledger.xlsx' });
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    quickDownload.click(),
+  ]);
+  assert.equal(download.suggestedFilename(), 'approved-november-ledger.xlsx');
+  assert.deepEqual(await readFile(await download.path()), EXCEL_FIXTURE_BYTES);
+
+  // Navigate to direct Excel/RDL publisher
+  await page.getByRole('link', { name: 'Publish Excel / RDL' }).click();
+  await heading('Publish Excel or RDL report').waitFor();
+  await page.getByLabel('Report title').fill('Direct Upload Pack');
+  await page.getByLabel('Choose .xlsx file').setInputFiles({
+    name: 'pack.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: EXCEL_FIXTURE_BYTES,
+  });
+
+  await page.getByRole('button', { name: 'Validate & preview release' }).click();
+  await page.getByText('Worksheets: Summary').waitFor();
+  assert.equal(reviewRequests.length, 1);
+  assert.equal(reviewRequests[0].csrf, 'dev-example');
+
+  await page.getByRole('button', { name: 'Approve & release report' }).click();
+  await heading('Report published').waitFor();
+  assert.equal(releaseRequests.length, 1);
+  assert.equal(releaseRequests[0].csrf, 'dev-example');
+  assert.ok(releaseRequests[0].idempotencyKey);
+
+  const openCurrent = page.getByRole('link', { name: 'Open current release' });
+  assert.equal(await openCurrent.getAttribute('href'), `/publications/${LEDGER_ID}`);
+});
+
+test('Dashboards workspace renders live KPI summaries, interactive report breakdown, and fits desktop and mobile viewports', async () => {
+  await mockPortalApi(page, { session: userSession, reports: sampleReports });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Dashboards' }).click();
+  await heading('Dashboards').waitFor();
+  assert.equal(new URL(page.url()).pathname, '/dashboards');
+
+  // Auto-selects the newest tabular report and aggregates real approved rows (125.75 + 42.005 = 167.76)
+  await page.getByRole('heading', { name: 'Approved November ledger', level: 2 }).waitFor();
+  await page.getByText('167.76').waitFor();
+  await page.getByRole('list', { name: 'Metric breakdown' }).getByText('00019').waitFor();
+
+  // Switch active dashboard source to Board summary archive and verify live update
+  await page.getByLabel('Active dashboard source').selectOption(ARCHIVE_ID);
+  await page.getByRole('heading', { name: 'Board summary archive', level: 2 }).waitFor();
+
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await assertFits();
+  }
+});

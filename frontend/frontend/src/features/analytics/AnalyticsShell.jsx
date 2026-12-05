@@ -2,19 +2,21 @@ import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, us
 import {
   FaArrowLeft, FaBookmark, FaChartBar, FaChartLine, FaChevronDown,
   FaCode, FaColumns, FaCopy, FaDatabase, FaDownload,
-  FaCompress, FaEllipsisH, FaExpand, FaFilePdf, FaFolderOpen, FaHistory, FaLayerGroup,
+  FaCompress, FaEllipsisH, FaExpand, FaFileExport, FaFilePdf, FaFolderOpen, FaHistory, FaLayerGroup,
   FaPalette, FaPlay, FaPlus, FaPrint, FaRedo, FaRobot, FaSearch,
   FaSlidersH, FaSyncAlt, FaTable, FaThLarge, FaThumbtack, FaTimes, FaTrash, FaUndo, FaUpload,
 } from 'react-icons/fa';
 import { DataContext, normalizeDatasetRows, useActiveDataset, useSemanticModel } from '../../context/DataContext';
 import { useWindowContext } from '../../context/WindowContext';
+import { useDatastreamAccount } from '../../components/layout/DatastreamAccount';
+import ReportPublishDialog from '../publishing/ReportPublishDialog';
 import AnalyticsBuilder from './AnalyticsBuilder';
 import AnalyticsDashboard, { AnalyticsDashboardFilters } from './AnalyticsDashboard';
 import AnalyticsDashboardVisualDialog from './AnalyticsDashboardVisualDialog';
 import AnalyticsResult from './AnalyticsResult';
 import AnalyticsAppearance from './AnalyticsAppearance';
 import AnalyticsChangeExplorer from './AnalyticsChangeExplorer';
-import { API, analyzeMetricChange, dashboardTileQuery, defaultAnalysis, download, filtersForTile, inlineIdentity, overviewTiles, queryAnalytics, querySignature, sourceKey, tableCsv, withDashboardFilters } from './analyticsModel';
+import { API, analyzeMetricChange, dashboardTileQuery, defaultAnalysis, download, executionQuery, filtersForTile, inlineIdentity, overviewTiles, queryAnalytics, querySignature, sourceKey, tableCsv, withDashboardFilters } from './analyticsModel';
 import { checkpoint, clone, copyDashboard, emptyDashboard, importCollection, newId } from './analyticsStorage';
 import useAnalyticsMetadata from './useAnalyticsMetadata';
 import './AnalyticsShell.css';
@@ -32,6 +34,7 @@ const TOOL_DIRECTORY = { id: 'all', label: 'Analytics tools', icon: FaLayerGroup
 
 export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiChart, workingDatasetName }) {
   const { analyticsWorkspace: workspace, updateAnalyticsWorkspace: commit, analyticsStorage } = useWindowContext();
+  const account = useDatastreamAccount();
   const activeDataset = useActiveDataset();
   const model = useSemanticModel();
   const { analysisContext } = useContext(DataContext);
@@ -48,6 +51,8 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
   const [draft, setDraft] = useState(() => clone(workspace.drafts.current?.config || saved?.config || defaultAnalysis(defaultSource)));
   const [result, setResult] = useState(() => workspace.drafts.current?.result || saved?.result || null);
   const [resultConfig, setResultConfig] = useState(() => workspace.drafts.current?.resultConfig || saved?.config || null);
+  const [resultAttachments, setResultAttachments] = useState(null);
+  const [publishOpen, setPublishOpen] = useState(false);
   const [dirty, setDirty] = useState(!!workspace.drafts.current);
   const [origin, setOrigin] = useState(workspace.drafts.current?.origin || null);
   const [sources, setSources] = useState([]);
@@ -96,7 +101,7 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
   const attachments = useMemo(() => ({ rows, inlineId, model }), [rows, inlineId, model]);
   const sourceSignature = selectedSource ? JSON.stringify(selectedSource) : '';
   const sourceMetadata = useAnalyticsMetadata(selectedSource, attachments);
-  const fields = sourceMetadata?.fields || [];
+  const fields = useMemo(() => sourceMetadata?.fields || [], [sourceMetadata?.fields]);
   const metrics = sourceMetadata?.metrics || [];
   const resetComposer = useCallback((replaceDefaultValue = false) => {
     setComposerSession(previous => ({ id: previous.id + 1, replaceDefaultValue }));
@@ -158,7 +163,7 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
     if (commit(next => ({ ...preserveDraft(next, true), pendingAction: null, activeAnalysisId: null, lastView: 'explore' }))) {
       resetComposer(!action.view || action.view === 'bar');
       cancel(); setDraft({ ...defaultAnalysis(action.source || defaultSource), view: action.view || 'bar' });
-      setResult(null); setResultConfig(null); setDirty(true); setOrigin(null);
+      setResult(null); setResultConfig(null); setResultAttachments(null); setDirty(true); setOrigin(null);
     }
   }, [workspace.pendingAction, commit, preserveDraft, defaultSource, cancel, resetComposer]);
   useEffect(() => {
@@ -188,11 +193,13 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
   const run = async () => {
     if (draftRef.current.requiresSourceReview) { setError('Select and confirm the imported dataset before running.'); return; }
     cancel(); const id = ++sequence.current; const controller = new AbortController(); request.current = controller;
-    const config = clone(draftRef.current); setStatus('loading'); setError('');
+    const config = clone(draftRef.current);
+    const capturedAttachments = { rows: attachments.rows, inlineId: attachments.inlineId, model: attachments.model };
+    setStatus('loading'); setError('');
     try {
-      const data = await queryAnalytics(config, attachments, { signal: controller.signal });
+      const data = await queryAnalytics(config, capturedAttachments, { signal: controller.signal });
       if (id !== sequence.current || controller.signal.aborted) return;
-      setResult(data); setResultConfig(config); setStatus('ready'); setDirty(true);
+      setResult(data); setResultConfig(config); setResultAttachments(capturedAttachments); setStatus('ready'); setDirty(true);
     } catch (failure) { if (!controller.signal.aborted && id === sequence.current) { setError(failure.message); setStatus('error'); } }
   };
   const remember = (next, id) => ({ ...next, recent: [id, ...(next.recent || []).filter(v => v !== id)].slice(0, 30) });
@@ -204,7 +211,7 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
   const openAnalysis = analysis => {
     if (!commit(next => remember({ ...preserveDraft(next, true), lastView: 'explore', activeAnalysisId: analysis.id }, analysis.id))) return;
     resetComposer();
-    cancel(); setDraft({ ...clone(analysis.config), requiresSourceReview: !!analysis.requiresSourceReview }); setResult(analysis.result || null); setResultConfig(analysis.config); setDirty(false); setOrigin(null); setHistory({ past: [], future: [] });
+    cancel(); setDraft({ ...clone(analysis.config), requiresSourceReview: !!analysis.requiresSourceReview }); setResult(analysis.result || null); setResultConfig(analysis.config); setResultAttachments(null); setDirty(false); setOrigin(null); setHistory({ past: [], future: [] });
     if (analysis.requiresSourceReview) setError('Review the imported source and select a dataset before running.');
   };
   const startDraft = (config, { replaceDefaultValue = false, hasEdits = false } = {}) => {
@@ -214,6 +221,7 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
     setDraft(config);
     setResult(null);
     setResultConfig(null);
+    setResultAttachments(null);
     setDirty(hasEdits);
     setOrigin(null);
     setHistory({ past: [], future: [] });
@@ -442,7 +450,7 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
       ? [config, item.analysis].find(candidate => querySignature(candidate) === item.resultSignature)
       : item.analysis;
     resetComposer();
-    cancel(); setDraft(config); setResult(retained); setResultConfig(liveResult ? config : item.result ? cachedConfig || null : null); setDirty(true); setDrillHistory([]); setHistory({ past: [], future: [] });
+    cancel(); setDraft(config); setResult(retained); setResultConfig(liveResult ? config : item.result ? cachedConfig || null : null); setResultAttachments(null); setDirty(true); setDrillHistory([]); setHistory({ past: [], future: [] });
   };
   const pin = update => {
     if (!result || querySignature(resultConfig) !== querySignature(draft) || draft.requiresSourceReview) { setError('Run the current analysis before saving a dashboard result.'); return; }
@@ -496,11 +504,46 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
       return { ...retained, drafts: { ...retained.drafts, current: clone(value) }, activeAnalysisId: value.analysisId || null, lastView: 'explore' };
     })) return;
     resetComposer();
-    cancel(); setDraft(clone(value.config)); setResult(value.result); setResultConfig(value.resultConfig);
+    cancel(); setDraft(clone(value.config)); setResult(value.result); setResultConfig(value.resultConfig); setResultAttachments(null);
     setDirty(true); setOrigin(value.origin || null); setHistory({ past: [], future: [] }); setDrillHistory([]); setError('');
   };
   const inspected = board.items.find(item => item.id === selectedTile);
   const resultIsCurrent = !!result && querySignature(resultConfig) === querySignature(draft);
+  const canPublishReport = Boolean(
+    account?.status === 'ready' && account.session?.can_publish && account.session.actor_id === 'dev',
+  );
+  const analyticsPublishRequest = useMemo(() => {
+    const reportTitle = (resultConfig?.title || draft.title || 'Analytics report').trim() || 'Analytics report';
+    if (!result || !resultConfig) {
+      return { kind: 'analytics', title: reportTitle, result: null, staleReason: 'Run the analysis before publishing its result.' };
+    }
+    if (!resultIsCurrent) {
+      return { kind: 'analytics', title: reportTitle, result, staleReason: 'The Analytics builder changed since the last run. Run the analysis again to publish the updated result.' };
+    }
+    if (!result.result_fingerprint) {
+      return { kind: 'analytics', title: reportTitle, result, staleReason: 'This saved result does not have a verifiable result fingerprint. Run the analysis again before publishing.' };
+    }
+    const isInline = resultConfig.source?.kind === 'inline';
+    const inlineMissing = isInline && (
+      !resultAttachments
+      || resultAttachments.inlineId !== resultConfig.source.id
+      || resultAttachments.inlineId !== inlineId
+    );
+    if (inlineMissing) {
+      return { kind: 'analytics', title: reportTitle, result, staleReason: 'The inline dataset context changed or is no longer attached. Run the analysis again before publishing.' };
+    }
+    return {
+      kind: 'analytics',
+      title: reportTitle,
+      result,
+      executedConfig: resultConfig,
+      executedQuery: executionQuery(resultConfig),
+      inlineDataset: isInline ? resultAttachments.rows : undefined,
+      inlineSemanticModel: isInline ? resultAttachments.model : undefined,
+      metadataFields: fields,
+      staleReason: '',
+    };
+  }, [result, resultConfig, resultIsCurrent, resultAttachments, inlineId, draft.title, fields]);
   const appearance = mode === 'explore' ? draft.appearance || {} : inspected?.analysis?.appearance || inspected?.display || {};
   const changeAppearance = patch => mode === 'explore' ? changeDraft({ ...draft, appearance: { ...appearance, ...patch } }) : inspected && changeBoard({ ...board, items: board.items.map(item => item.id === inspected.id ? { ...item, analysis: item.analysis ? { ...item.analysis, appearance: { ...appearance, ...patch } } : undefined, display: { ...item.display, ...patch } } : item) });
   const currentHistory = mode === 'explore' ? history : boardHistory;
@@ -823,6 +866,16 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
             {toolPanel === 'reports' && <>
               <div className="analytics-inspector-card analytics-tool-actions">
                 <h3>Report output</h3>
+                {mode === 'explore' && canPublishReport && (
+                  <button
+                    type="button"
+                    onClick={() => setPublishOpen(true)}
+                    disabled={!result}
+                    title={result ? 'Review and publish this Analytics result to the private Publishing Portal' : 'Run an analysis to publish its results'}
+                  >
+                    <FaFileExport /><span>Publish report to Portal</span>
+                  </button>
+                )}
                 <button type="button" onClick={exportPdf}><FaFilePdf /><span>Export report PDF</span></button>
                 <button type="button" onClick={() => window.print()}><FaPrint /><span>Print presentation</span></button>
                 {mode === 'explore' && <button type="button" onClick={exportCsv} disabled={!result} title={result ? undefined : 'Run an analysis to export its results'}><FaTable /><span>Export result CSV</span></button>}
@@ -884,6 +937,17 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
               <button type="button" className="analytics-icon-pill" onClick={saveAnalysis}><FaBookmark /><span>Save analysis</span></button>
               {dirty && <small>Draft autosaves locally</small>}
               <button type="button" className="analytics-icon-pill" onClick={detail}><FaTable /><span>Inspect detail rows</span></button>
+              {canPublishReport && (
+                <button
+                  type="button"
+                  className="analytics-icon-pill"
+                  disabled={!result}
+                  title={result ? 'Review and publish this Analytics result to the private Publishing Portal' : 'Run an analysis to publish its results'}
+                  onClick={() => setPublishOpen(true)}
+                >
+                  <FaFileExport /><span>Publish report</span>
+                </button>
+              )}
             </div>
             <div className="analytics-query-pin">
               <span className="analytics-pin-group">
@@ -943,5 +1007,10 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
         input.value = '';
       }
     }} />
+    <ReportPublishDialog
+      open={publishOpen}
+      onClose={() => setPublishOpen(false)}
+      sourceRequest={analyticsPublishRequest}
+    />
   </section>;
 }

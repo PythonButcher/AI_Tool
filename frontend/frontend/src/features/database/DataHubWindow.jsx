@@ -1,9 +1,10 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import axios from 'axios';
-import { FaArrowRight, FaDatabase, FaSearch } from 'react-icons/fa';
+import { FaArrowRight, FaDatabase, FaFileExport, FaSearch } from 'react-icons/fa';
 import { WarehouseContext } from '../../context/WarehouseContext';
 import { useDatastreamAccount } from '../../components/layout/DatastreamAccount';
+import ReportPublishDialog from '../publishing/ReportPublishDialog';
 import './DataHubWindow.css';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
@@ -33,10 +34,13 @@ function errorMessage(error, fallback) {
   return typeof responseError === 'string' ? responseError : responseError?.message || fallback;
 }
 
-function DatasetDetails({ source, onModelDataset }) {
+function DatasetDetails({ source, onModelDataset, onPublishReport }) {
   const account = useDatastreamAccount();
   const sourceHeading = useRef(null);
   const sourceId = source?.dataset_id;
+  const canPublish = Boolean(
+    sourceId && account?.status === 'ready' && account.session?.can_publish && account.session.actor_id === 'dev',
+  );
   const publishUrl = sourceId && account?.portalUrl && account.status === 'ready' && account.session?.can_publish
     ? new URL(`publish?${new URLSearchParams({ dataset: sourceId })}`, account.portalUrl).href
     : null;
@@ -75,6 +79,17 @@ function DatasetDetails({ source, onModelDataset }) {
               </button>
             </div>
           )}
+          {canPublish && onPublishReport && (
+            <div className="datahub-readiness">
+              <button
+                type="button"
+                className="datahub-open"
+                onClick={() => onPublishReport(source)}
+              >
+                <FaFileExport aria-hidden="true" /> Publish Excel / RDL report
+              </button>
+            </div>
+          )}
           {publishUrl && (
             <div className="datahub-readiness">
               <a className="datahub-open" href={publishUrl}>Publish selected dataset <FaArrowRight aria-hidden="true" /></a>
@@ -99,6 +114,7 @@ export default function DataHubWindow({ onUpload, onOpenDataset, onModelDataset 
   const [mutation, setMutation] = useState(null);
   const [mutationError, setMutationError] = useState('');
   const [notice, setNotice] = useState('');
+  const [publishTarget, setPublishTarget] = useState(null);
   const heading = useRef(null);
   const catalogRequest = useRef(null);
   const openRequest = useRef(null);
@@ -378,9 +394,25 @@ export default function DataHubWindow({ onUpload, onOpenDataset, onModelDataset 
             </details>
           </section>
 
-          <DatasetDetails source={selectedSource} onModelDataset={onModelDataset} />
+          <DatasetDetails
+            source={selectedSource}
+            onModelDataset={onModelDataset}
+            onPublishReport={source => setPublishTarget({
+              kind: 'datahub',
+              datasetId: source.dataset_id,
+              datasetName: source.name,
+              revision: source.revision ?? null,
+              rowCount: source.row_count ?? null,
+            })}
+          />
         </div>
       </div>
+
+      <ReportPublishDialog
+        open={Boolean(publishTarget)}
+        onClose={() => setPublishTarget(null)}
+        sourceRequest={publishTarget}
+      />
 
       <Dialog
         open={removalOpen}

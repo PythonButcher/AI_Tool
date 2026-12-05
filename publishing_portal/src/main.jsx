@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowLeft, ChevronDown, ChevronRight, CircleAlert, Home, LibraryBig,
-  LogOut, Menu, Moon, PanelLeftClose, RefreshCw, SearchX, ShieldCheck, Sun, Upload, User,
+  ArrowLeft, ChevronDown, ChevronRight, CircleAlert, FileCode2, FilePlus2, FileSpreadsheet,
+  Home, LayoutDashboard, LibraryBig, LogOut, Menu, Moon, PanelLeftClose, RefreshCw, SearchX,
+  ShieldCheck, Sun, Table2, Upload, User,
 } from 'lucide-react';
+import Dashboards from './Dashboards.jsx';
 import Library from './Library.jsx';
 import { PublishSnapshot } from './Publications.jsx';
+import PublishReport from './PublishReport.jsx';
 import ReportDetail from './ReportDetail.jsx';
 import { Link, useLocation } from './navigation.jsx';
 import './styles.css';
@@ -221,24 +224,47 @@ function AccountMenu({ auth, pending, open, onOpenChange, onRefresh, onSignIn, o
   );
 }
 
-function Sidebar({ isLibrary, isPublish, session, onSelect, open, hubUrl }) {
+function Sidebar({ isDashboards, isLibrary, activeFormat, isPublish, isPublishReport, session, onSelect, open, hubUrl }) {
   return <aside id="workspace-nav" className={'sidebar' + (open ? ' sidebar-open' : '')}>
     <nav aria-label="Workspace navigation">
       <p className="nav-label">Workspace</p>
-      <Link className="nav-link" href="/" aria-current={isLibrary ? 'page' : undefined} onClick={onSelect}>
-        <LibraryBig size={18} /> Reports
+      <Link className="nav-link" href="/dashboards" aria-current={isDashboards ? 'page' : undefined} onClick={onSelect}>
+        <LayoutDashboard size={17} /> Dashboards
       </Link>
+      <Link className="nav-link" href="/" aria-current={isLibrary && activeFormat === 'all' ? 'page' : undefined} onClick={onSelect}>
+        <LibraryBig size={17} /> Reports
+      </Link>
+      {session && (
+        <div className="nav-group">
+          <p className="nav-label nav-group-label">By format</p>
+          <Link className="nav-link nav-link-sub" href="/?format=excel" aria-current={isLibrary && activeFormat === 'excel' ? 'page' : undefined} onClick={onSelect}>
+            <FileSpreadsheet size={16} className="nav-icon-excel" /> Excel workbooks
+          </Link>
+          <Link className="nav-link nav-link-sub" href="/?format=rdl" aria-current={isLibrary && activeFormat === 'rdl' ? 'page' : undefined} onClick={onSelect}>
+            <FileCode2 size={16} className="nav-icon-rdl" /> RDL definitions
+          </Link>
+          <Link className="nav-link nav-link-sub" href="/?format=snapshot" aria-current={isLibrary && activeFormat === 'snapshot' ? 'page' : undefined} onClick={onSelect}>
+            <Table2 size={16} className="nav-icon-snapshot" /> Table snapshots
+          </Link>
+        </div>
+      )}
       {session?.can_publish && (
-        <Link className="nav-link" href="/publish" aria-current={isPublish ? 'page' : undefined} onClick={onSelect}>
-          <Upload size={17} /> Publish CSV
-        </Link>
+        <div className="nav-group">
+          <p className="nav-label nav-group-label">Publishing</p>
+          <Link className="nav-link" href="/publish-report" aria-current={isPublishReport ? 'page' : undefined} onClick={onSelect}>
+            <FilePlus2 size={17} /> Publish report
+          </Link>
+          <Link className="nav-link" href="/publish" aria-current={isPublish ? 'page' : undefined} onClick={onSelect}>
+            <Upload size={17} /> Publish CSV
+          </Link>
+        </div>
       )}
       {hubUrl && <a className="nav-link publication-mobile-hub" href={hubUrl}><ArrowLeft size={17} /> Datastream hub</a>}
     </nav>
     <div className="workspace-label">
-      <ShieldCheck size={18} />
+      <span className="workspace-shield"><ShieldCheck size={16} /></span>
       <div>
-        <strong>Private workspace</strong>
+        <strong>Private portal</strong>
         <span>{session ? `${session.actor_id} · ${session.can_publish ? 'Publisher' : 'Reader'}` : 'Local Datastream service'}</span>
       </div>
     </div>
@@ -258,8 +284,12 @@ function App() {
   const url = useLocation();
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const isLibrary = path === '/';
+  const isDashboards = path === '/dashboards';
+  const rawFormat = url.searchParams.get('format');
+  const activeFormat = ['excel', 'rdl', 'snapshot'].includes(rawFormat) ? rawFormat : 'all';
   const isPrivateReport = /^\/publications\/[a-f0-9]{32}(?:\/versions\/[a-f0-9]{32})?$/.test(path);
   const isPublish = path === '/publish';
+  const isPublishReport = path === '/publish-report';
   const [theme, setTheme] = useState(document.documentElement.dataset.theme);
   const [menuOpen, setMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -272,7 +302,10 @@ function App() {
   const main = useRef(null);
   const lastPage = useRef(path);
   const title = isLibrary ? 'Reports'
-    : isPrivateReport ? (detailTitle || 'Published report') : isPublish ? 'Publish snapshot' : 'Unavailable';
+    : isDashboards ? 'Dashboards'
+      : isPrivateReport ? (detailTitle || 'Published report')
+        : isPublishReport ? 'Publish report'
+          : isPublish ? 'Publish snapshot' : 'Unavailable';
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -331,16 +364,28 @@ function App() {
       </div>
     </header>
     <div className="workspace">
-      <Sidebar isLibrary={isLibrary} isPublish={isPublish} session={session} open={menuOpen} onSelect={closeMenu} hubUrl={hubUrl} />
+      <Sidebar isDashboards={isDashboards} isLibrary={isLibrary} activeFormat={activeFormat} isPublish={isPublish} isPublishReport={isPublishReport} session={session} open={menuOpen} onSelect={closeMenu} hubUrl={hubUrl} />
       <main id="main" tabIndex="-1" ref={main}>
         <nav aria-label="Breadcrumb" className="breadcrumbs">
           <Home size={14} aria-hidden="true" /><span>Workspace</span><ChevronRight size={13} />
-          {isLibrary ? <span aria-current="page">Reports</span> : <><Link href="/">Reports</Link><ChevronRight size={13} /><span aria-current="page">{title}</span></>}
+          {isLibrary ? <span aria-current="page">Reports</span>
+            : isDashboards ? <span aria-current="page">Dashboards</span>
+              : <><Link href="/">Reports</Link><ChevronRight size={13} /><span aria-current="page">{title}</span></>}
         </nav>
+        {isDashboards && (
+          <Dashboards
+            auth={testSession.auth}
+            hubUrl={hubUrl}
+            onOpenAccount={() => setAccountOpen(true)}
+            onRefreshSession={testSession.refresh}
+            onReauthenticate={handleReauthenticate}
+          />
+        )}
         {isLibrary && (
           <Library
             auth={testSession.auth}
             params={url.searchParams}
+            hubUrl={hubUrl}
             onOpenAccount={() => setAccountOpen(true)}
             onRefreshSession={testSession.refresh}
             onReauthenticate={handleReauthenticate}
@@ -356,9 +401,11 @@ function App() {
             onTitleChange={setDetailTitle}
           />
         )}
+        {isPublishReport && (session?.can_publish ? <PublishReport key={session.actor_id} session={session} />
+          : <section className="publication-panel"><h1 tabIndex={-1}>Publish report</h1><p>{status === 'checking' ? 'Checking sign-in…' : 'Sign in as the developer test account to publish.'}</p></section>)}
         {isPublish && (session?.can_publish ? <PublishSnapshot key={session.actor_id} session={session} dataset={url.searchParams.get('dataset')} />
           : <section className="publication-panel"><h1 tabIndex={-1}>Publish snapshot</h1><p>{status === 'checking' ? 'Checking sign-in…' : 'Sign in as the developer test account to publish.'}</p></section>)}
-        {!isLibrary && !isPrivateReport && !isPublish && <Missing report={path.startsWith('/reports/')} />}
+        {!isLibrary && !isDashboards && !isPrivateReport && !isPublish && !isPublishReport && <Missing report={path.startsWith('/reports/')} />}
       </main>
     </div>
   </>;

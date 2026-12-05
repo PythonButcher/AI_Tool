@@ -3,6 +3,10 @@ const configureHubIdentity = require('./hubIdentity.cjs');
 
 module.exports = function configureProxy(app) {
   configureHubIdentity(app);
+  app.use(createProxyMiddleware('/api/publishing/v1/devstream-reports', {
+    target: `http://127.0.0.1:${process.env.DATASTREAM_DEVSTREAM_PORT || '5000'}`,
+    changeOrigin: true,
+  }));
   app.use(createProxyMiddleware('/api/publishing/v1', {
     target: `http://127.0.0.1:${process.env.DATASTREAM_PUBLISHING_PORT || '5175'}`,
     changeOrigin: true,
