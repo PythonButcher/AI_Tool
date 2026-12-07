@@ -251,6 +251,24 @@ def register_managed_postgres_workspace(*, name: str, snapshots: list[Dict[str, 
             "workspace_id": workspace_id, "name": name, "version": 1, "workspace_kind": "postgres",
             "primary_source_id": records[0][0]["source_id"], "created_at": timestamp, "updated_at": timestamp,
         }
+        # Bind constraint evidence to this import's source IDs. Two imports of
+        # the same schema must never infer relationships across their snapshots.
+        source_ids = {
+            snapshot["table_key"]: source["source_id"]
+            for snapshot, (source, _) in zip(snapshots, records)
+            if "table_key" in snapshot
+        }
+        for snapshot, (source, _) in zip(snapshots, records):
+            foreign_keys = [
+                {
+                    "constraint_name": foreign_key["constraint_name"],
+                    "right_source_id": source_ids[foreign_key["referenced_table"]],
+                    "field_pairs": foreign_key["field_pairs"],
+                }
+                for foreign_key in snapshot.get("foreign_keys", [])
+            ]
+            if foreign_keys:
+                source["private_locator"]["postgres_foreign_keys"] = foreign_keys
         sources, workspace = register_sources_with_workspace(workspace=workspace, sources_and_memberships=records)
         cleanup.pop_all()
     return {"source": sources[0], "sources": sources, "workspace": workspace,

@@ -107,6 +107,9 @@ def _ensure_schema(conn):
             join_behavior TEXT NOT NULL CHECK (
                 join_behavior IN ('inner', 'left', 'right', 'full')
             ),
+            execution_mode TEXT NOT NULL DEFAULT 'legacy_merge' CHECK (
+                execution_mode IN ('legacy_merge', 'semantic')
+            ),
             filter_direction TEXT NOT NULL CHECK (
                 filter_direction IN ('none', 'left_to_right', 'right_to_left', 'both')
             ),
@@ -130,6 +133,12 @@ def _ensure_schema(conn):
         )
         '''
     )
+    relationship_columns = {row[1] for row in conn.execute('PRAGMA table_info(workspace_relationships)')}
+    if 'execution_mode' not in relationship_columns:
+        conn.execute("""
+            ALTER TABLE workspace_relationships ADD COLUMN execution_mode
+            TEXT NOT NULL DEFAULT 'legacy_merge' CHECK (execution_mode IN ('legacy_merge', 'semantic'))
+        """)
     conn.execute(
         '''
         CREATE INDEX IF NOT EXISTS idx_workspace_relationships_workspace

@@ -277,6 +277,30 @@ def test_retry_and_competing_updates_preserve_saved_revisions(app):
     assert execute_analysis_context(active['analysis_context'])['dataframe']['units'].tolist() == [5]
 
 
+def test_semantic_model_restores_mode_and_primary_grain(app):
+    client = app.test_client()
+    orders = upload(client, b'order_id,buyer,total\n1,10,12\n2,10,8\n3,99,3\n')
+    customers = upload(client, b'customer_id,name\n10,Ada\n20,Lin\n', 'customers.csv')
+    primary, lookup = orders['source']['source_id'], customers['source']['source_id']
+    workspace_id = orders['workspace']['workspace_id']
+    workspace_context.add_source_to_workspace(workspace_id=workspace_id, source_id=lookup, version=1)
+    link = source_relationships.create_relationship(workspace_id, {
+        'left_source_id': lookup, 'right_source_id': primary,
+        'field_pairs': [{'left_field': 'customer_id', 'right_field': 'buyer'}],
+        'cardinality': 'one_to_many', 'is_active': True, 'is_confirmed': True,
+    })
+    saved = save(client, **save_request(get_workspace(workspace_id), 'semantic-model', kind='current'))
+    opened = reopen_in_new_process(saved['dataset_id'])
+    assert opened['row_count'] == 3
+    assert opened['analysis_lineage']['source_ids'] == [primary, lookup]
+    restored, = opened['analysis_lineage']['relationships']
+    assert restored['relationship_id'] == opened['identity_map']['relationship_ids'][link['relationship_id']]
+    assert restored['execution_mode'] == 'semantic'
+    assert restored['join_behavior'] is None
+    assert restored['filter_direction'] == 'left_to_right'
+    assert reopen(client, saved['dataset_id'])['workspace'] == opened['workspace']
+
+
 def test_related_model_restores_selected_scope_relationship_and_object(app):
     client = app.test_client()
     customers = upload(client, b'customer_id,name\n1,Ada\n2,Lin\n', 'customers.csv')
@@ -298,6 +322,14 @@ def test_related_model_restores_selected_scope_relationship_and_object(app):
     workspace = get_workspace(workspace_id)
     saved = save(client, **save_request(workspace, 'model', kind='current'))
     assert saved['kind'] == 'model'
+    # Reproduce a pre-migration catalog and a definition serialized without a mode.
+    with closing(backend_db.get_db_connection()) as conn, conn:
+        definition = saved_dataset_repository.get_saved_dataset(conn, saved['dataset_id'])['definition']
+        del definition['relationships'][0]['execution_mode']
+        conn.execute('UPDATE saved_datasets SET definition_json = ? WHERE dataset_id = ?',
+                     (json.dumps(definition), saved['dataset_id']))
+        conn.execute('ALTER TABLE workspace_relationships DROP COLUMN execution_mode')
+    backend_db._SCHEMA_READY = False
     activated = reopen(client, saved['dataset_id'])
     restarted = reopen_in_new_process(saved['dataset_id'])
     for field in ('workspace', 'analysis_context', 'analysis_lineage', 'identity_map', 'preview', 'schema'):
@@ -316,6 +348,8 @@ def test_related_model_restores_selected_scope_relationship_and_object(app):
     assert loaded[0]['configuration_error'] is None
     relationship = source_relationships.get_relationship(context['workspace_id'], active_relationship)
     assert relationship['field_pairs'] == [{'left_field': 'customer_id', 'right_field': 'buyer'}]
+    assert relationship['execution_mode'] == 'legacy_merge'
+    assert relationship['join_behavior'] == 'left'
     assert execute_analysis_context(context)['dataframe']['orders.total'].tolist() == [12, 8, 3]
     analysis = client.post('/api/analytics/query', json={
         'source': {'kind': 'workspace', 'analysis_context': context},

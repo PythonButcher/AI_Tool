@@ -194,7 +194,7 @@ const TrustedResultCard = ({ biGrounding, analysisLineage }) => {
                   <span key={idx} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 6px', border: '1px solid var(--border-color)', borderRadius: '4px', background: 'var(--bg-primary)', fontSize: '0.65rem', color: 'var(--text-secondary)' }}>
                     <FaLayerGroup style={{ fontSize: '0.55rem', opacity: 0.7 }} />
                     <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{rel.relationship_id}</span>
-                    {rel.join_behavior && <span>{rel.join_behavior} join</span>}
+                    {rel.join_behavior ? <span>{rel.join_behavior} join</span> : rel.execution_mode === 'semantic' ? <span>semantic lookup</span> : null}
                     {rel.cardinality && <span>({rel.cardinality.replace(/_/g, ' ')})</span>}
                   </span>
                 ))}
@@ -520,7 +520,7 @@ function AIChatConversation({ onOpenDashboard, windowActions, windowNotice, conv
               {rows.map((row, index) => (
                 <div key={`${row.group_label || 'row'}-${index}`} className="ai-shell__answer-row">
                   <span className="ai-shell__answer-row-label">
-                    {row.group_label || (row.group && Object.values(row.group).join(' | ')) || `Row ${index + 1}`}
+                    {row.group_label || (row.group && Object.values(row.group).map((value) => (value == null || value === '' ? '(Blank)' : value)).join(' | ')) || `Row ${index + 1}`}
                   </span>
                   <span className="ai-shell__answer-row-value">{row.value_formatted ?? row.value ?? ''}</span>
                 </div>

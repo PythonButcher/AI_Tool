@@ -140,6 +140,46 @@ def discover_tables(settings):
                   "cells": MAX_CELLS, "bytes": MAX_BYTES}}
 
 
+def _projected_foreign_keys(connection, projections):
+    """Read ordered foreign key pairs for the tables in this saved snapshot."""
+    selected_tables = sql.SQL(", ").join(sql.SQL("(%s, %s)") for _ in projections)
+    rows = connection.execute(sql.SQL(
+        """SELECT fk.conname AS name, ln.nspname AS left_schema, lt.relname AS left_table,
+                  rn.nspname AS right_schema, rt.relname AS right_table,
+                  array_agg(lc.attname ORDER BY key.position) AS left_fields,
+                  array_agg(rc.attname ORDER BY key.position) AS right_fields
+           FROM pg_catalog.pg_constraint fk
+           JOIN pg_catalog.pg_class lt ON lt.oid = fk.conrelid
+           JOIN pg_catalog.pg_namespace ln ON ln.oid = lt.relnamespace
+           JOIN pg_catalog.pg_class rt ON rt.oid = fk.confrelid
+           JOIN pg_catalog.pg_namespace rn ON rn.oid = rt.relnamespace
+           CROSS JOIN LATERAL unnest(fk.conkey, fk.confkey)
+                WITH ORDINALITY AS key(left_column, right_column, position)
+           JOIN pg_catalog.pg_attribute lc ON lc.attrelid = lt.oid AND lc.attnum = key.left_column
+           JOIN pg_catalog.pg_attribute rc ON rc.attrelid = rt.oid AND rc.attnum = key.right_column
+           WHERE fk.contype = 'f' AND fk.conparentid = 0 AND (ln.nspname, lt.relname) IN ({})
+           GROUP BY fk.oid, fk.conname, ln.nspname, lt.relname, rn.nspname, rt.relname
+           ORDER BY ln.nspname, lt.relname, fk.conname"""
+    ).format(selected_tables), [name for table in projections for name in table]).fetchall()
+    foreign_keys = {table: [] for table in projections}
+    for row in rows:
+        left = row["left_schema"], row["left_table"]
+        right = row["right_schema"], row["right_table"]
+        if left == right or right not in projections:
+            continue
+        if not set(row["left_fields"]) <= projections[left] or not set(row["right_fields"]) <= projections[right]:
+            continue
+        foreign_keys[left].append({
+            "constraint_name": row["name"],
+            "referenced_table": right,
+            "field_pairs": [
+                {"left_field": local, "right_field": remote}
+                for local, remote in zip(row["left_fields"], row["right_fields"])
+            ],
+        })
+    return foreign_keys
+
+
 def _table_key(value):
     if not isinstance(value, dict):
         raise _invalid("Identify each selected table by schema and table name.")
@@ -252,6 +292,7 @@ def import_workspace(payload):
     snapshots = []
     with _reader(config) as connection:
         readable = _readable_tables(connection, selections)
+        projections = {}
         for table, projected in selections.items():
             available = [item["name"] for item in readable.get(table, [])]
             columns = available if projected is None else projected
@@ -260,11 +301,16 @@ def import_workspace(payload):
             if len(columns) > MAX_COLUMNS:
                 raise _over_budget()
             snapshot = _snapshot(connection, table, columns, min(remaining_rows, remaining_cells // len(columns)), remaining_bytes)
+            snapshot["table_key"] = table
             snapshots.append(snapshot)
+            projections[table] = set(columns)
             count = len(snapshot["dataframe"])
             remaining_rows -= count
             remaining_cells -= count * len(columns)
             remaining_bytes -= len(snapshot["file_bytes"])
+        foreign_keys = _projected_foreign_keys(connection, projections) if len(projections) > 1 else {}
+        for snapshot in snapshots:
+            snapshot["foreign_keys"] = foreign_keys.get(snapshot["table_key"], [])
     registered = register_managed_postgres_workspace(name=name, snapshots=snapshots)
     return _activate(registered, snapshots[0]["dataframe"], snapshots[0]["readiness"])
 

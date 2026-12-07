@@ -200,6 +200,86 @@ class RelationshipExecutionTests(unittest.TestCase):
         )
         self.assertEqual(bundle["dataframe"]["source_3.category"].tolist(), ["One", "Two"])
 
+    def test_semantic_hearings_lookup_is_endpoint_order_independent_and_filterable(self):
+        results = []
+        for reversed_order in (False, True):
+            workspace_id, sources = self._workspace([
+                ("FactHearings.csv", b"hearing_id,case_id,cost\n1,A,10\n2,A,20\n3,B,30\n4,Z,40\n5,,50\n"),
+                ("FactCases.csv", b"case_id,status\nA,Open\nB,Closed\nC,Unused\n,Null lookup\n"),
+            ])
+            endpoints = sources[::-1] if reversed_order else sources
+            payload = {
+                "left_source_id": endpoints[0],
+                "right_source_id": endpoints[1],
+                "field_pairs": [{"left_field": "case_id", "right_field": "case_id"}],
+                "cardinality": "one_to_many" if reversed_order else "many_to_one",
+                "is_confirmed": True,
+                "is_active": True,
+            }
+            response = self.client.post(f"/api/data-workspaces/{workspace_id}/relationships", json=payload)
+            self.assertEqual(response.status_code, 201, response.get_json())
+            relationship = response.get_json()["relationship"]
+            self.assertEqual(relationship["execution_mode"], "semantic")
+            self.assertIsNone(relationship["join_behavior"])
+            self.assertEqual(relationship["filter_direction"], "left_to_right" if reversed_order else "right_to_left")
+            context = resolve_active_model_analysis_context(workspace_id)
+            bundle = execute_analysis_context(context)
+            frame = bundle["dataframe"]
+            self.assertEqual(len(frame), 5)
+            self.assertEqual(frame["source_2.status"].dropna().tolist(), ["Open", "Open", "Closed"])
+            self.assertEqual(frame["source_2.status"].isna().tolist(), [False, False, False, True, True])
+            metric = next(item for item in bundle["semantic_model"]["metrics"] if item["field"].endswith(".cost"))
+            for operator, value, expected in (("eq", "Open", 30), ("is_null", None, 90)):
+                resolved = MetricResolver.resolve(
+                    metric_id=metric["id"], dataset=frame.to_dict(orient="records"),
+                    semantic_model=bundle["semantic_model"],
+                    filters=[{"field": "source_2.status", "operator": operator, "value": value}],
+                )
+                self.assertEqual(resolved["summary"]["value"], expected)
+            self.assertEqual(bundle["analysis_lineage"]["observed_fanout"]["maximum_observed_primary_fanout"], 1)
+            self.assertEqual(bundle["analysis_lineage"]["join_order"][0]["from_source_id"], sources[0])
+            results.append(frame)
+        self.assertTrue(results[0].equals(results[1]))
+
+    def test_semantic_lookup_keeps_large_integer_keys_exact_across_missing_values(self):
+        workspace_id, (payments, cases, statuses) = self._workspace([
+            ("payments.csv", b"id,case_id,amount\n1,A,10\n2,Z,20\n"),
+            ("cases.csv", b"case_id,status_id\nA,9007199254740993\n"),
+            ("statuses.csv", b"status_id,name\n9007199254740992,Wrong\n9007199254740993,Correct\n"),
+        ])
+        for left, right, key in ((payments, cases, "case_id"), (cases, statuses, "status_id")):
+            self._activate(
+                workspace_id, left, right, execution_mode="semantic", join_behavior=None,
+                cardinality="many_to_one", field_pairs=[{"left_field": key, "right_field": key}],
+            )
+        bundle = execute_analysis_context(resolve_active_model_analysis_context(workspace_id))
+        self.assertEqual(bundle["dataframe"]["source_2.status_id"].dropna().tolist(), [9007199254740993])
+        self.assertEqual(bundle["dataframe"]["source_3.name"].dropna().tolist(), ["Correct"])
+        self.assertEqual(bundle["dataframe"]["payments.amount"].tolist(), [10, 20])
+
+    def test_semantic_one_to_one_preserves_primary_and_reverse_fanout_refuses_activation(self):
+        workspace_id, (primary, lookup, child) = self._workspace([
+            ("cases.csv", b"id,description\nA,Case A\nB,Case B\n"),
+            ("metadata.csv", b"id,detail\nA,Info A\nC,Info C\n"),
+            ("hearings.csv", b"id,status\nA,First\nA,Second\n"),
+        ])
+        first = self._activate(workspace_id, lookup, primary, execution_mode="semantic", join_behavior=None)
+        context = resolve_active_model_analysis_context(workspace_id)
+        bundle = execute_analysis_context(context)
+        self.assertEqual(first["filter_direction"], "both")
+        self.assertEqual(bundle["dataframe"]["cases.id"].tolist(), ["A", "B"])
+        self.assertEqual(bundle["dataframe"]["source_2.detail"].dropna().tolist(), ["Info A"])
+        response = self.client.post(f"/api/data-workspaces/{workspace_id}/relationships", json={
+            "left_source_id": lookup, "right_source_id": child,
+            "field_pairs": [{"left_field": "id", "right_field": "id"}],
+            "cardinality": "one_to_many", "is_confirmed": True, "is_active": True,
+        })
+        self.assertEqual(response.status_code, 422, response.get_json())
+        self.assertIn("semantic_reverse_traversal_unsupported", {
+            item["code"] for item in response.get_json()["error"]["diagnostics"]
+        })
+        self.assertEqual(resolve_active_model_analysis_context(workspace_id), context)
+
     def test_stale_workspace_and_source_relationship_are_refused(self):
         workspace_id, source_ids = self._workspace([
             ("a.csv", b"id,value\n1,a\n"),
@@ -276,6 +356,26 @@ class RelationshipExecutionTests(unittest.TestCase):
                 self._context(workspace_id, source_ids, [created["relationship_id"]])
             )
         self.assertEqual(many_error.exception.code, "many_to_many_execution_unsupported")
+
+    def test_later_join_refuses_actual_fanout_before_materializing_merge(self):
+        workspace_id, source_ids = self._workspace([
+            ("payment.csv", b"id,amount\n1,20\n"),
+            ("case.csv", b"id,status_id\n1,1\n"),
+            ("status.csv", b"id,tag\n1,a\n1,b\n1,c\n1,d\n1,e\n1,f\n"),
+        ])
+        first = self._activate(workspace_id, source_ids[0], source_ids[1])
+        second = self._activate(
+            workspace_id, source_ids[1], source_ids[2], cardinality="one_to_many",
+            field_pairs=[{"left_field": "status_id", "right_field": "id"}],
+        )
+        context = self._context(workspace_id, source_ids, [first["relationship_id"], second["relationship_id"]])
+        with self.assertRaises(RelationshipExecutionError) as error:
+            execute_analysis_context(context)
+        evidence, = error.exception.diagnostics
+        self.assertEqual(error.exception.code, "row_expansion_limit_exceeded")
+        self.assertEqual(evidence["relationship_id"], second["relationship_id"])
+        self.assertTrue(evidence["preflight"])
+        self.assertEqual(evidence["estimated_rows"], 6)
 
     def test_large_join_estimate_is_refused_before_materializing_merge(self):
         """Validation evidence must enforce the hard row ceiling pre-merge."""

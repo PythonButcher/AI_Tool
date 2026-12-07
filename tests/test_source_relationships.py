@@ -4,6 +4,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from flask import Flask
 
@@ -12,7 +13,7 @@ from backend.repositories.source_workspace_repository import get_source, get_wor
 from backend.routes.datahub_routes import datahub_bp
 from backend.routes.source_relationships import source_relationships_bp
 from backend.routes.upload import upload_bp
-from backend.services import workspace_context
+from backend.services import source_relationships, workspace_context
 
 
 class SourceRelationshipTests(unittest.TestCase):
@@ -264,6 +265,95 @@ class SourceRelationshipTests(unittest.TestCase):
         self.assertIn("relationship_unmatched_keys", codes)
         self.assertIn("estimated_row_multiplication", codes)
         self.assertIn("many_to_many_execution_unsupported", codes)
+
+    def test_semantic_create_infers_cardinality_in_forward_and_reversed_order(self):
+        workspace_id, (payments_id, cases_id) = self._workspace([
+            ("payments.csv", b"payment_id,case_id,amount\n1,10,25\n2,10,15\n3,20,40\n4,99,10\n"),
+            ("cases.csv", b"case_id,status\n10,Open\n20,Closed\n30,Unused\n"),
+        ])
+        base = f"/api/data-workspaces/{workspace_id}/relationships"
+        forward = self.client.post(base, json={
+            "left_source_id": payments_id,
+            "right_source_id": cases_id,
+            "field_pairs": [{"left_field": "case_id", "right_field": "case_id"}],
+            "execution_mode": "semantic",
+            "is_active": True,
+            "is_confirmed": True,
+        })
+        self.assertEqual(forward.status_code, 201, forward.get_json())
+        forward_rel = forward.get_json()["relationship"]
+        self.assertEqual(forward_rel["cardinality"], "many_to_one")
+        self.assertEqual(forward_rel["filter_direction"], "right_to_left")
+        self.assertIsNone(forward_rel["join_behavior"])
+        self.assertTrue(forward_rel["is_active"])
+
+        self.assertEqual(self.client.delete(f"{base}/{forward_rel['relationship_id']}").status_code, 204)
+
+        reversed_res = self.client.post(base, json={
+            "left_source_id": cases_id,
+            "right_source_id": payments_id,
+            "field_pairs": [{"left_field": "case_id", "right_field": "case_id"}],
+            "execution_mode": "semantic",
+            "is_active": True,
+            "is_confirmed": True,
+        })
+        self.assertEqual(reversed_res.status_code, 201, reversed_res.get_json())
+        reversed_rel = reversed_res.get_json()["relationship"]
+        self.assertEqual(reversed_rel["cardinality"], "one_to_many")
+        self.assertEqual(reversed_rel["filter_direction"], "left_to_right")
+        self.assertIsNone(reversed_rel["join_behavior"])
+        self.assertTrue(reversed_rel["is_active"])
+
+    def test_failed_activation_leaves_the_saved_model_unchanged(self):
+        workspace_id, source_ids = self._workspace([
+            ("payments.csv", b"id,amount\n1,10\n1,20\n"),
+            ("cases.csv", b"id,value\n1,a\n2,b\n"),
+        ])
+        base = f"/api/data-workspaces/{workspace_id}/relationships"
+        starting_version = get_workspace(workspace_id)["version"]
+        response = self._create(workspace_id, *source_ids, is_active=True, is_confirmed="true")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json()["error"]["code"], "relationship_confirmation_required")
+        response = self._create(workspace_id, *source_ids, is_active=True, is_confirmed=True)
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.get_json()["error"]["code"], "relationship_not_activatable")
+        self.assertEqual(self.client.get(base).get_json()["relationships"], [])
+        self.assertEqual(get_workspace(workspace_id)["version"], starting_version)
+
+        active = self._create(workspace_id, *source_ids, cardinality="many_to_one",
+                              is_active=True, is_confirmed=True).get_json()["relationship"]
+        self.assertEqual(get_workspace(workspace_id)["version"], starting_version + 1)
+        path = f"{base}/{active['relationship_id']}"
+        response = self.client.patch(path, json={
+            "version": active["version"], "cardinality": "one_to_one",
+            "is_active": True, "is_confirmed": True,
+        })
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(self.client.get(path).get_json()["relationship"], active)
+        self.assertEqual(get_workspace(workspace_id)["version"], starting_version + 1)
+
+    def test_interleaved_activation_refuses_a_new_competing_path(self):
+        workspace_id, (primary, lookup, status) = self._workspace([
+            ("payments.csv", b"id,amount\n1,10\n"),
+            ("cases.csv", b"id,value\n1,a\n"),
+            ("status.csv", b"id,name\n1,Open\n"),
+        ])
+        self.assertEqual(self._create(workspace_id, primary, lookup, is_active=True, is_confirmed=True).status_code, 201)
+        persist = source_relationships.persist_relationship
+
+        def activate_competing_edge(record, **kwargs):
+            if record["left_source_id"] == lookup:
+                response = self._create(workspace_id, primary, status, is_active=True, is_confirmed=True)
+                self.assertEqual(response.status_code, 201)
+            return persist(record, **kwargs)
+
+        with patch.object(source_relationships, "persist_relationship", side_effect=activate_competing_edge):
+            rejected = self._create(workspace_id, lookup, status, is_active=True, is_confirmed=True)
+        self.assertEqual(rejected.status_code, 409)
+        self.assertEqual(rejected.get_json()["error"]["code"], "relationship_version_conflict")
+        base = f"/api/data-workspaces/{workspace_id}/relationships"
+        self.assertEqual(len(self.client.get(base).get_json()["relationships"]), 2)
+        self.assertEqual(self._create(workspace_id, lookup, status, is_active=True, is_confirmed=True).status_code, 422)
 
     def test_cycle_and_ambiguous_active_path_block_activation(self):
         workspace_id, source_ids = self._workspace(

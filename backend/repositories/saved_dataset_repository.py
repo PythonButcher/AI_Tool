@@ -98,7 +98,7 @@ def workspace_matches_saved_model(conn, workspace, definition, relationship_ids)
     fields = (
         'left_source_id', 'right_source_id', 'field_pairs_json', 'cardinality',
         'join_behavior', 'filter_direction', 'is_active', 'is_suggested', 'is_confirmed',
-        'validation_state', 'source_fingerprints_json',
+        'validation_state', 'source_fingerprints_json', 'execution_mode',
     )
     current_relationships = {
         row['relationship_id']: tuple(row[field] for field in fields)
@@ -107,7 +107,10 @@ def workspace_matches_saved_model(conn, workspace, definition, relationship_ids)
         )
     }
     saved_relationships = {
-        relationship_ids.get(row['relationship_id']): tuple(row[field] for field in fields)
+        relationship_ids.get(row['relationship_id']): tuple(
+            row.get('execution_mode', 'legacy_merge') if field == 'execution_mode' else row[field]
+            for field in fields
+        )
         for row in definition['relationships']
     }
     return current_relationships == saved_relationships
@@ -167,14 +170,15 @@ def restore_workspace(conn, name, definition, timestamp):
                 relationship_id, workspace_id, left_source_id, right_source_id, field_pairs_json,
                 cardinality, join_behavior, filter_direction, is_active, is_suggested, is_confirmed,
                 validation_state, diagnostics_json, source_fingerprints_json, version, created_at,
-                updated_at, validated_at
+                updated_at, validated_at, execution_mode
             ) VALUES (
                 :relationship_id, :workspace_id, :left_source_id, :right_source_id, :field_pairs_json,
                 :cardinality, :join_behavior, :filter_direction, :is_active, :is_suggested, :is_confirmed,
                 :validation_state, :diagnostics_json, :source_fingerprints_json, :version, :created_at,
-                :updated_at, :validated_at
+                :updated_at, :validated_at, :execution_mode
             )
-        ''', {**relationship, 'relationship_id': new_id, 'workspace_id': workspace_id})
+        ''', {'execution_mode': 'legacy_merge', **relationship,
+              'relationship_id': new_id, 'workspace_id': workspace_id})
 
     object_ids = restore_objects(conn, workspace_id, definition['objects'], relationship_ids)
     return get_workspace(workspace_id, connection=conn), relationship_ids, object_ids

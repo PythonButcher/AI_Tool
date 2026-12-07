@@ -30,13 +30,19 @@ from backend.repositories.source_relationship_repository import (
     list_relationships as list_persisted_relationships,
     update_relationship as update_persisted_relationship,
 )
-from backend.repositories.source_workspace_repository import get_source, get_workspace
+from backend.repositories.source_workspace_repository import get_source, get_source_private_locator, get_workspace
 from backend.services.dataset_context import load_datahub_dataset
 
 
 CARDINALITIES = {"one_to_one", "one_to_many", "many_to_one", "many_to_many"}
 JOIN_BEHAVIORS = {"inner", "left", "right", "full"}
 FILTER_DIRECTIONS = {"none", "left_to_right", "right_to_left", "both"}
+SEMANTIC_FILTER_DIRECTIONS = {
+    "one_to_one": "both",
+    "one_to_many": "left_to_right",
+    "many_to_one": "right_to_left",
+    "many_to_many": "none",
+}
 ROW_MULTIPLICATION_WARNING = 2.0
 KEY_ISSUE_SAMPLE_LIMIT = 50
 
@@ -110,7 +116,9 @@ def _normalize_field_pairs(value: Any) -> list[Dict[str, str]]:
     return normalized
 
 
-def _normalize_contract(payload: Dict[str, Any], *, require_sources: bool) -> Dict[str, Any]:
+def _normalize_contract(
+    payload: Dict[str, Any], *, require_sources: bool, existing: Dict[str, Any] | None = None
+) -> Dict[str, Any]:
     """Normalize caller configuration before any durable write."""
     if not isinstance(payload, dict):
         raise SourceRelationshipError("invalid_relationship", "A JSON relationship object is required.")
@@ -134,12 +142,6 @@ def _normalize_contract(payload: Dict[str, Any], *, require_sources: bool) -> Di
     if require_sources or "field_pairs" in payload:
         normalized["field_pairs"] = _normalize_field_pairs(payload.get("field_pairs"))
 
-<<<<<<< Updated upstream
-    enum_fields = {
-        "cardinality": (CARDINALITIES, "one_to_many"),
-        "join_behavior": (JOIN_BEHAVIORS, "left"),
-        "filter_direction": (FILTER_DIRECTIONS, "left_to_right"),
-=======
     if existing is None:
         # Older API clients sending an explicit join retain their existing contract.
         default_mode = "legacy_merge" if payload.get("join_behavior") is not None else "semantic"
@@ -163,8 +165,12 @@ def _normalize_contract(payload: Dict[str, Any], *, require_sources: bool) -> Di
     )
     enum_fields = {
         "cardinality": (CARDINALITIES, "many_to_one" if mode == "semantic" else "one_to_many"),
->>>>>>> Stashed changes
     }
+    if mode == "legacy_merge":
+        enum_fields.update({
+            "join_behavior": (JOIN_BEHAVIORS, "left"),
+            "filter_direction": (FILTER_DIRECTIONS, "left_to_right"),
+        })
     for field, (allowed, default) in enum_fields.items():
         if field == "cardinality" and infer_cardinality:
             normalized["cardinality"] = default
@@ -178,6 +184,8 @@ def _normalize_contract(payload: Dict[str, Any], *, require_sources: bool) -> Di
                     f"{field} must be one of {sorted(allowed)}.",
                 )
             normalized[field] = value
+    if mode == "semantic" and "cardinality" in normalized:
+        normalized["filter_direction"] = SEMANTIC_FILTER_DIRECTIONS[normalized["cardinality"]]
     if "is_suggested" in payload:
         normalized["is_suggested"] = bool(payload["is_suggested"])
     if "is_confirmed" in payload:
@@ -263,6 +271,8 @@ def _profile_keys(
         "right_repeated_rows": int(right_counts[right_counts > 1].sum()),
         "left_unmatched_key_count": int(len(left_key_set - right_key_set)),
         "right_unmatched_key_count": int(len(right_key_set - left_key_set)),
+        "left_without_match_rows": len(left_keys) - int(left_counts.reindex(list(overlap)).sum()),
+        "right_without_match_rows": len(right_keys) - int(right_counts.reindex(list(overlap)).sum()),
         "left_unmatched_rate": round(float(len(left_key_set - right_key_set)) / max(len(left_key_set), 1), 6),
         "right_unmatched_rate": round(float(len(right_key_set - left_key_set)) / max(len(right_key_set), 1), 6),
         "estimated_join_rows": estimated_rows,
@@ -297,6 +307,17 @@ def _declared_cardinality_matches(cardinality: str, profile: Dict[str, Any]) -> 
     }[cardinality]
 
 
+def _observed_cardinality(left_unique: bool, right_unique: bool) -> str:
+    left = "one" if left_unique else "many"
+    right = "one" if right_unique else "many"
+    return f"{left}_to_{right}"
+
+
+def semantic_many_side(cardinality: str) -> str | None:
+    """Identify the row-preserving endpoint for a many-to-one lookup."""
+    return {"many_to_one": "left", "one_to_many": "right"}.get(cardinality)
+
+
 def _active_edges(workspace_id: str, excluded_id: str) -> list[tuple[str, str]]:
     """Return the active source graph without the relationship being validated."""
     return [
@@ -327,10 +348,27 @@ def _has_path(edges: Iterable[tuple[str, str]], start: str, target: str) -> bool
 
 def _topology_diagnostics(relationship: Dict[str, Any]) -> list[Dict[str, Any]]:
     """Explain whether activating this edge would create competing join paths."""
-    edges = _active_edges(relationship["workspace_id"], relationship["relationship_id"])
+    active = [
+        item for item in list_persisted_relationships(relationship["workspace_id"])
+        if item["is_active"] and item["relationship_id"] != relationship["relationship_id"]
+    ]
+    endpoints = {relationship["left_source_id"], relationship["right_source_id"]}
+    diagnostics = []
+    if any(
+        item["execution_mode"] != relationship["execution_mode"]
+        and endpoints.intersection((item["left_source_id"], item["right_source_id"]))
+        for item in active
+    ):
+        diagnostics.append(_diagnostic(
+            "mixed_relationship_execution_unsupported",
+            "error",
+            "This semantic relationship and an explicit merge would share an analysis path.",
+            "Deactivate the conflicting link or use one execution mode for the path.",
+        ))
+    edges = [(item["left_source_id"], item["right_source_id"]) for item in active]
     if not _has_path(edges, relationship["left_source_id"], relationship["right_source_id"]):
-        return []
-    return [
+        return diagnostics
+    return diagnostics + [
         _diagnostic(
             "relationship_cycle",
             "error",
@@ -341,7 +379,7 @@ def _topology_diagnostics(relationship: Dict[str, Any]) -> list[Dict[str, Any]]:
             "ambiguous_active_path",
             "error",
             "The sources would have more than one active relationship path.",
-            "Leave exactly one active path between these sources before execution is introduced.",
+            "Leave exactly one active path between these sources.",
         ),
     ]
 
@@ -373,14 +411,14 @@ def _load_validation_inputs(relationship: Dict[str, Any]):
             ) from exc
         sources.append(source)
         frames.append(frame)
-    return sources[0], sources[1], frames[0], frames[1]
+    return workspace, sources[0], sources[1], frames[0], frames[1]
 
 
 def _evaluate_relationship(
     relationship: Dict[str, Any], *, preview: bool = False
 ) -> Dict[str, Any]:
     """Produce a complete validation result without persisting joined data."""
-    left_source, right_source, left, right = _load_validation_inputs(relationship)
+    workspace, left_source, right_source, left, right = _load_validation_inputs(relationship)
     diagnostics: list[Dict[str, Any]] = []
     left_fields = [pair["left_field"] for pair in relationship["field_pairs"]]
     right_fields = [pair["right_field"] for pair in relationship["field_pairs"]]
@@ -433,8 +471,6 @@ def _evaluate_relationship(
         }
 
     profile = _profile_keys(left, right, left_fields, right_fields, sample_issues=preview)
-<<<<<<< Updated upstream
-=======
     semantic = relationship["execution_mode"] == "semantic"
     inferred_fields: Dict[str, Any] = {}
     if semantic and relationship.get("_infer_cardinality"):
@@ -512,7 +548,6 @@ def _evaluate_relationship(
         profile["recommended_cardinality"] = (
             _observed_cardinality(right_unique, left_unique) if swap else profile["observed_cardinality"]
         )
->>>>>>> Stashed changes
     diagnostics.append(
         _diagnostic(
             "relationship_key_profile",
@@ -526,8 +561,9 @@ def _evaluate_relationship(
         diagnostics.append(
             _diagnostic(
                 "relationship_key_nulls",
-                "warning",
+                "info",
                 "Some rows have null relationship-key components.",
+                "Null keys remain unmatched in semantic relationships." if semantic else
                 "Review whether null-key rows should remain unmatched.",
                 left_null_rate=profile["left_null_rate"],
                 right_null_rate=profile["right_null_rate"],
@@ -537,13 +573,17 @@ def _evaluate_relationship(
         diagnostics.append(
             _diagnostic(
                 "relationship_unmatched_keys",
-                "warning",
+                "info",
                 "Some distinct keys do not have a counterpart in the other source.",
+                "Review unmatched rows before confirmation." if semantic else
                 "Review unmatched-key rates and the configured join behavior.",
                 left_unmatched_key_count=profile["left_unmatched_key_count"],
                 right_unmatched_key_count=profile["right_unmatched_key_count"],
                 left_unmatched_rate=profile["left_unmatched_rate"],
                 right_unmatched_rate=profile["right_unmatched_rate"],
+                left_without_match_rows=profile["left_without_match_rows"],
+                right_without_match_rows=profile["right_without_match_rows"],
+                retained_unmatched_sides=retained_sides,
             )
         )
     if not _declared_cardinality_matches(relationship["cardinality"], profile):
@@ -601,12 +641,15 @@ def _evaluate_relationship(
 def preview_relationship_keys(workspace_id: str, payload: Dict[str, Any]) -> list[Dict[str, Any]]:
     """Check selected join fields and cardinality without saving or activating a relationship."""
     contract = _normalize_contract(payload, require_sources=True)
-    result = _evaluate_relationship({"workspace_id": workspace_id, **contract}, preview=True)
+    result = _evaluate_relationship(
+        {"workspace_id": workspace_id, "relationship_id": payload.get("relationship_id"), **contract},
+        preview=True,
+    )
     return result["diagnostics"]
 
 
 def create_relationship(workspace_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Persist an explicit relationship as inactive and initially unvalidated."""
+    """Persist a draft or create a validated active relationship atomically."""
     contract = _normalize_contract(payload, require_sources=True)
     timestamp = _utc_now()
     record = {
@@ -624,8 +667,6 @@ def create_relationship(workspace_id: str, payload: Dict[str, Any]) -> Dict[str,
         "updated_at": timestamp,
         "validated_at": None,
     }
-<<<<<<< Updated upstream
-=======
     expected_workspace_version = None
     if payload.get("is_active"):
         result, expected_workspace_version = _prepare_activation(record, payload)
@@ -633,9 +674,8 @@ def create_relationship(workspace_id: str, payload: Dict[str, Any]) -> Dict[str,
     elif payload.get("validate"):
         record.update(_evaluate_relationship(record), validated_at=timestamp)
     record.pop("_infer_cardinality", None)
->>>>>>> Stashed changes
     try:
-        return persist_relationship(record)
+        return persist_relationship(record, expected_workspace_version=expected_workspace_version)
     except SourceRelationshipRepositoryError as exc:
         _raise_repository_error(exc)
 
@@ -724,6 +764,26 @@ def validate_relationship(workspace_id: str, relationship_id: str) -> Dict[str, 
         _raise_repository_error(exc)
 
 
+def _prepare_activation(relationship: Dict[str, Any], payload: Dict[str, Any]):
+    """Validate the proposed configuration before any durable write."""
+    if payload.get("is_confirmed") is not True:
+        raise SourceRelationshipError(
+            "relationship_confirmation_required",
+            "Explicit confirmation is required before a relationship can become active.",
+        )
+    workspace = get_workspace(relationship["workspace_id"])
+    if workspace is None:
+        raise SourceRelationshipError("workspace_not_found", "The relationship workspace was not found.")
+    result = _evaluate_relationship(relationship)
+    if result["validation_state"] != "valid":
+        raise SourceRelationshipError(
+            "relationship_not_activatable",
+            "Only a freshly valid relationship can become active.",
+            result["diagnostics"],
+        )
+    return {**result, "is_active": True, "validated_at": _utc_now()}, workspace["version"]
+
+
 def update_relationship(
     workspace_id: str, relationship_id: str, payload: Dict[str, Any]
 ) -> Dict[str, Any]:
@@ -731,7 +791,15 @@ def update_relationship(
     relationship = get_relationship(workspace_id, relationship_id)
     expected_version = payload.get("version") if isinstance(payload, dict) else None
     requested_active = bool(payload.get("is_active")) if isinstance(payload, dict) and "is_active" in payload else None
-    contract = _normalize_contract(payload, require_sources=False)
+    contract = _normalize_contract(payload, require_sources=False, existing=relationship)
+    proposed = {**relationship, **contract}
+    if proposed["left_source_id"] == proposed["right_source_id"]:
+        raise SourceRelationshipError("invalid_relationship", "A relationship must connect two different sources.")
+    if expected_version is not None and expected_version != relationship["version"]:
+        raise SourceRelationshipError(
+            "relationship_version_conflict",
+            f"Relationship '{relationship_id}' changed after version {expected_version}.",
+        )
     configuration_fields = {
         "left_source_id", "right_source_id", "field_pairs", "cardinality",
         "join_behavior", "filter_direction",
@@ -747,52 +815,22 @@ def update_relationship(
                 "validated_at": None,
             }
         )
-    if "is_confirmed" in payload:
-        changes["is_confirmed"] = bool(payload["is_confirmed"])
+    expected_workspace_version = None
+    if requested_active:
+        result, expected_workspace_version = _prepare_activation(proposed, payload)
+        changes.update(result)
+    elif requested_active is False or (relationship["is_active"] and not proposed["is_confirmed"]):
+        changes["is_active"] = False
     changes["updated_at"] = _utc_now()
     if changes.keys() == {"updated_at"} and requested_active is None:
         return relationship
     try:
-        updated = update_persisted_relationship(
-            workspace_id,
-            relationship_id,
-            changes,
-            expected_version=expected_version,
-        )
-    except SourceRelationshipRepositoryError as exc:
-        _raise_repository_error(exc)
-
-    if requested_active is None or not requested_active:
-        if requested_active is False and updated["is_active"]:
-            try:
-                updated = update_persisted_relationship(
-                    workspace_id,
-                    relationship_id,
-                    {"is_active": False, "updated_at": _utc_now()},
-                    expected_version=updated["version"],
-                )
-            except SourceRelationshipRepositoryError as exc:
-                _raise_repository_error(exc)
-        return updated
-
-    if not updated["is_confirmed"]:
-        raise SourceRelationshipError(
-            "relationship_confirmation_required",
-            "Explicit confirmation is required before a relationship can become active.",
-        )
-    validated = validate_relationship(workspace_id, relationship_id)
-    if validated["validation_state"] != "valid":
-        raise SourceRelationshipError(
-            "relationship_not_activatable",
-            "Only a freshly valid relationship can become active.",
-            validated["diagnostics"],
-        )
-    try:
         return update_persisted_relationship(
             workspace_id,
             relationship_id,
-            {"is_active": True, "updated_at": _utc_now()},
-            expected_version=validated["version"],
+            changes,
+            expected_version=relationship["version"],
+            expected_workspace_version=expected_workspace_version,
         )
     except SourceRelationshipRepositoryError as exc:
         _raise_repository_error(exc)
@@ -811,13 +849,63 @@ def _normalized_field_name(field: str) -> str:
     return re.sub(r"[^a-z0-9]", "", field.lower())
 
 
+def _postgres_candidates(workspace: Dict[str, Any]) -> list[Dict[str, Any]]:
+    """Suggest declared keys recorded with the snapshots, with no database connection."""
+    candidates = {}
+    fields_by_source = {}
+    for member in workspace["sources"]:
+        source = get_source(member["source_id"])
+        if source is not None:
+            fields_by_source[source["source_id"]] = {column["name"] for column in source["schema"]}
+    for fk_source_id, fk_fields in fields_by_source.items():
+        locator = get_source_private_locator(fk_source_id) or {}
+        for constraint in locator.get("postgres_foreign_keys", []):
+            referenced_id = constraint["right_source_id"]
+            referenced_fields = fields_by_source.get(referenced_id, set())
+            pairs = constraint["field_pairs"]
+            if any(pair["left_field"] not in fk_fields or pair["right_field"] not in referenced_fields for pair in pairs):
+                continue
+            left_id, right_id = fk_source_id, referenced_id
+            cardinality = "many_to_one"
+            if referenced_id == workspace["primary_source_id"]:
+                left_id, right_id = right_id, left_id
+                pairs = [{"left_field": pair["right_field"], "right_field": pair["left_field"]} for pair in pairs]
+                cardinality = "one_to_many"
+            identity = json.dumps([workspace["workspace_id"], left_id, right_id, pairs], sort_keys=True)
+            candidate_id = f"cand_{sha256(identity.encode('utf-8')).hexdigest()[:24]}"
+            candidates[candidate_id] = {
+                "candidate_id": candidate_id,
+                "workspace_id": workspace["workspace_id"],
+                "left_source_id": left_id,
+                "right_source_id": right_id,
+                "field_pairs": pairs,
+                "cardinality": cardinality,
+                "execution_mode": "semantic",
+                "filter_direction": SEMANTIC_FILTER_DIRECTIONS[cardinality],
+                "is_active": False,
+                "is_suggested": True,
+                "is_confirmed": False,
+                "confirmation_required": True,
+                "confidence": 1.0,
+                "evidence": {
+                    "kind": "postgres_foreign_key",
+                    "constraint_name": constraint["constraint_name"],
+                    "referencing_source_id": fk_source_id,
+                },
+                "explanation": "PostgreSQL declares a foreign key between these columns. Validate the saved snapshots before activating.",
+            }
+    return list(candidates.values())
+
+
 def profile_candidates(workspace_id: str) -> list[Dict[str, Any]]:
-    """Suggest inactive single-field candidates from compatible names and profiles."""
+    """Suggest declared PostgreSQL keys or profile compatible names for other workspaces."""
     workspace = get_workspace(workspace_id)
     if workspace is None:
         raise SourceRelationshipError(
             "workspace_not_found", f"Workspace '{workspace_id}' was not found."
         )
+    if workspace["workspace_kind"] == "postgres":
+        return _postgres_candidates(workspace)
     candidates = []
     members = workspace["sources"]
     for left_member, right_member in combinations(members, 2):
@@ -840,14 +928,7 @@ def profile_candidates(workspace_id: str) -> list[Dict[str, Any]]:
             matched_ratio = 1.0 - max(profile["left_unmatched_rate"], profile["right_unmatched_rate"])
             if overlap_count == 0 or matched_ratio <= 0:
                 continue
-            if profile["left_unique"] and profile["right_unique"]:
-                cardinality = "one_to_one"
-            elif profile["left_unique"]:
-                cardinality = "one_to_many"
-            elif profile["right_unique"]:
-                cardinality = "many_to_one"
-            else:
-                cardinality = "many_to_many"
+            cardinality = _observed_cardinality(profile["left_unique"], profile["right_unique"])
             identity = json.dumps(
                 [workspace_id, left_source["source_id"], left_field, right_source["source_id"], right_field],
                 separators=(",", ":"),
@@ -860,8 +941,8 @@ def profile_candidates(workspace_id: str) -> list[Dict[str, Any]]:
                     "right_source_id": right_source["source_id"],
                     "field_pairs": [{"left_field": left_field, "right_field": right_field}],
                     "cardinality": cardinality,
-                    "join_behavior": "left",
-                    "filter_direction": "left_to_right",
+                    "execution_mode": "semantic",
+                    "filter_direction": SEMANTIC_FILTER_DIRECTIONS[cardinality],
                     "is_active": False,
                     "is_suggested": True,
                     "is_confirmed": False,

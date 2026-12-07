@@ -102,6 +102,13 @@
   },
   "frontend_handoff_baseline": {
     "frontend/frontend/src/components/layout/platformHubData.js": "da963d981789fcff999d4cd1f3ade095fb8f09c9257c800363a30ef14a480490",
+    "frontend/frontend/src/features/ai/AIShell.jsx": "20c69d2b2aeebcbbb7e35c575756d09ed11e3a4b9d2bdbfb50694134fe87d3bb",
+    "frontend/frontend/src/features/data-model/RelationshipInspector.css": "11a4c1fd3a449bf5c385248ea14397b7d38c994e9fd7aacab048df8e5b4c85db",
+    "frontend/frontend/src/features/data-model/RelationshipInspector.jsx": "b50ea3db0828493126e2ed0b4df03bdafb3ebf03233a998031a400f718df7e8b",
+    "frontend/frontend/src/features/data-model/RelationshipInspector.test.jsx": "6b7aa6d39d3ffda535246b62696767f146fd35971a4c8bdc6099bcf534ed19cf",
+    "frontend/frontend/src/features/data-model/SourceModelCanvas.css": "7228e4359a5d01f8e4b67729d188d37a4f7b700d7a18d6325cd4013adc7a2301",
+    "frontend/frontend/src/features/data-model/SourceModelCanvas.jsx": "00207d05e12786146f127ca87d8d1547e2437faf3bb8a5e7b27f1e6a8935ffa3",
+    "frontend/frontend/src/features/data-model/SourceModelCanvas.test.jsx": "48eb89c727625ed6baf7934c029ba522bc600ff8658887a210d64096745fddb6",
     "publishing_portal/src/Library.jsx": "4909f4419b1cf1b499955709bd5a6849148ca01be558c970687a2da817edee9a",
     "publishing_portal/src/Publications.jsx": "b6a7ac752bbb393fb742e9669d56c58316cfcd053f5dd2fca4e15e5dbd211852",
     "publishing_portal/src/ReportAssets.jsx": "cfc047b3920018b6aebd019588a626433d11bedf5a94e0c259de365731d9c747",
@@ -136,8 +143,6 @@
   },
   "user_implementation_authorization": {
     "approved_by": "User",
-<<<<<<< Updated upstream
-=======
     "approved_at": "2026-12-06",
     "evidence": "Direct user authorization in desktop chat: 'Take full ownership of the Devstream relationship overhaul, including the frontend, backend, API contracts, and tests... You have my authorization to change Codex's backend implementation wherever necessary.'",
     "instruction": "Own end-to-end Devstream Power BI-style semantic relationship authoring, engine execution, API contracts, AI Chat court_cms parity against PostgreSQL, and live browser verification while preserving Portal publishing work.",
@@ -152,7 +157,6 @@
   },
   "windows_launcher_implementation_authorization": {
     "approved_by": "User",
->>>>>>> Stashed changes
     "approved_at": "2026-12-04",
     "evidence": "The user requested a clickable Windows command that starts all connected services, displays only the Hub, and asked to get started and document the work.",
     "instruction": "Keep the launcher, have the command handle first-run setup, and remove the manual Windows setup section from the root README.",
@@ -771,7 +775,6 @@
     "acceptance": "Accepted by the user in chat on 2026-11-22."
   },
   "allowed_paths": [
-<<<<<<< Updated upstream
     "backend/app.py",
     "backend/analytics/query.py",
     "backend/devstream_reports.py",
@@ -854,8 +857,7 @@
     "project_docs/active/ai_hand_off/README.md",
     "project_docs/active/active_gate/README.md",
     "project_docs/active/status/project_execution_status.md",
-    "project_docs/active/status/phase_authorization.json"
-=======
+    "project_docs/active/status/phase_authorization.json",
     "backend/db/backend_db.py",
     "backend/repositories/saved_dataset_repository.py",
     "backend/repositories/source_relationship_repository.py",
@@ -865,6 +867,8 @@
     "backend/services/semantic_model.py",
     "backend/services/metric_resolver.py",
     "backend/decision_engine/chat_service.py",
+    "backend/services/postgres_workspace.py",
+    "backend/services/workspace_context.py",
     "frontend/frontend/src/features/ai/AIShell.jsx",
     "frontend/frontend/src/features/ai/AIShell.test.jsx",
     "frontend/frontend/src/features/data-model/RelationshipInspector.jsx",
@@ -873,22 +877,12 @@
     "frontend/frontend/src/features/data-model/SourceModelCanvas.jsx",
     "frontend/frontend/src/features/data-model/SourceModelCanvas.css",
     "frontend/frontend/src/features/data-model/SourceModelCanvas.test.jsx",
-    "backend/services/postgres_workspace.py",
-    "backend/services/workspace_context.py",
     "tests/test_source_relationships.py",
     "tests/test_relationship_execution.py",
     "tests/test_postgres_workspace.py",
     "tests/test_saved_datasets.py",
     "project_docs/active/contracts/multiple_data_source_relationships.md",
-    "project_docs/active/contracts/postgres_workspace.md",
-    "project_docs/active/active_gate/README.md",
-    "project_docs/active/status/project_execution_status.md",
-    "project_docs/active/status/phase_authorization.json",
-    "project_docs/active/ai_hand_off/devstream_report_publishing.md",
-    "project_docs/active/ai_hand_off/postgres_relationship_workflow.md",
-    "project_docs/archive/devstream_report_publishing_branch_handoff.md",
-    "project_docs/archive/postgres_relationship_workflow_completed_2026_12_06.md"
->>>>>>> Stashed changes
+    "project_docs/active/contracts/postgres_workspace.md"
   ],
   "review_only_allowed_paths": [
     "project_docs/active/reviews/**",

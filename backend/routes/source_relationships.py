@@ -40,22 +40,10 @@ def _relationship_error(error: SourceRelationshipError):
 
 @source_relationships_bp.route("/<workspace_id>/relationships", methods=["POST"])
 def post_relationship(workspace_id):
-    """Store an inactive relationship, with optional immediate validation."""
+    """Store a draft or validate and activate it in one write."""
     payload = request.get_json(silent=True) or {}
     try:
         relationship = create_relationship(workspace_id, payload)
-        if payload.get("validate"):
-            relationship = validate_relationship(workspace_id, relationship["relationship_id"])
-        if payload.get("is_active"):
-            relationship = update_relationship(
-                workspace_id,
-                relationship["relationship_id"],
-                {
-                    "version": relationship["version"],
-                    "is_confirmed": bool(payload.get("is_confirmed")),
-                    "is_active": True,
-                },
-            )
         return jsonify({"relationship": relationship}), 201
     except SourceRelationshipError as exc:
         return _relationship_error(exc)

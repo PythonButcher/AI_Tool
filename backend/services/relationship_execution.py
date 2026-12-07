@@ -7,9 +7,10 @@ relationship truth is reloaded and revalidated on every execution.
 
 from __future__ import annotations
 
+from collections import Counter
 from contextlib import closing
 from copy import deepcopy
-from typing import Any, Dict, Iterable
+from typing import Any, Dict
 
 import pandas as pd
 
@@ -28,7 +29,9 @@ from backend.services.semantic_model import (
     build_namespaced_semantic_model,
     infer_semantic_model_from_dataframe,
 )
-from backend.services.source_relationships import SourceRelationshipError, get_relationship
+from backend.services.source_relationships import (
+    SourceRelationshipError, get_relationship, semantic_many_side,
+)
 from backend.services.workspace_context import build_analysis_context
 
 
@@ -131,13 +134,17 @@ def _preflight_relationship_bounds(
     estimated_rows = profile.get("estimated_join_rows")
     if not isinstance(estimated_rows, (int, float)):
         return
-    estimated_ratio = float(estimated_rows) / max(primary_rows, 1)
+    _enforce_preflight_limit(relationship["relationship_id"], estimated_rows, primary_rows)
+
+
+def _enforce_preflight_limit(relationship_id: str, estimated_rows: int, primary_rows: int) -> None:
+    estimated_ratio = estimated_rows / max(primary_rows, 1)
     if estimated_rows > MAX_EXECUTION_ROWS or estimated_ratio > MAX_ROW_EXPANSION_RATIO:
         raise RelationshipExecutionError(
             "row_expansion_limit_exceeded",
             "The selected relationship path exceeds the bounded row-expansion ceiling.",
             [{
-                "relationship_id": relationship["relationship_id"],
+                "relationship_id": relationship_id,
                 "estimated_rows": int(estimated_rows),
                 "estimated_ratio": round(estimated_ratio, 6),
                 "maximum_rows": MAX_EXECUTION_ROWS,
@@ -272,6 +279,7 @@ def resolve_active_model_analysis_context(workspace_id: Any) -> Dict[str, Any]:
             [{"code": exc.code, "message": str(exc)}],
         ) from exc
 
+    _validate_execution_modes(ordered_relationships, primary_source_id)
     return build_analysis_context(
         workspace,
         ordered_source_ids,
@@ -351,22 +359,53 @@ def _validate_graph(
     return ordered
 
 
-def _complete_key_set(frame: pd.DataFrame, fields: Iterable[str]) -> set[tuple[Any, ...]]:
-    """Build aggregate-only key evidence; values never leave this service."""
-    field_list = list(fields)
-    complete = frame[field_list].dropna(how="any")
-    return set(complete.itertuples(index=False, name=None))
+def _validate_execution_modes(relationships: list[Dict[str, Any]], primary_source_id: str) -> None:
+    """Ensure every semantic step is a lookup from the current analysis grain."""
+    modes = {relationship["execution_mode"] for relationship in relationships}
+    if len(modes) > 1:
+        raise RelationshipExecutionError(
+            "mixed_relationship_execution_unsupported",
+            "The analysis path mixes saved explicit merges and semantic relationships. Select a path using one execution mode.",
+        )
+    if modes != {"semantic"}:
+        return
+
+    connected = {primary_source_id}
+    for relationship in relationships:
+        left_id, right_id = relationship["left_source_id"], relationship["right_source_id"]
+        current_side = "left" if left_id in connected else "right"
+        many_side = semantic_many_side(relationship["cardinality"])
+        if many_side and current_side != many_side:
+            raise RelationshipExecutionError(
+                "semantic_reverse_traversal_unsupported",
+                "The selected path would expand the analysis from unique keys to repeating rows. Choose a primary source on the repeating side.",
+                [{"relationship_id": relationship["relationship_id"], "from_side": current_side}],
+            )
+        connected.update((left_id, right_id))
 
 
-def _unmatched_diagnostics(
-    left: pd.DataFrame, right: pd.DataFrame, left_fields: list[str], right_fields: list[str]
-) -> Dict[str, Any]:
-    """Return safe observed unmatched-key counts and rates for one join step."""
-    left_keys = _complete_key_set(left, left_fields)
-    right_keys = _complete_key_set(right, right_fields)
+def _join_step_evidence(
+    left: pd.DataFrame, right: pd.DataFrame, left_fields: list[str], right_fields: list[str], how: str
+) -> tuple[int, Dict[str, Any]]:
+    """Count the actual inputs to this merge without materializing joined rows."""
+    missing = object()
+    # Match pandas' null-key behavior for the execution ceiling. Lineage
+    # continues to report coverage only for complete keys.
+    counts = []
+    for frame, fields in ((left, left_fields), (right, right_fields)):
+        keys = frame[fields].astype(object)
+        counts.append(Counter(keys.where(keys.notna(), missing).itertuples(index=False, name=None)))
+    left_counts, right_counts = counts
+    estimated_rows = sum(count * right_counts[key] for key, count in left_counts.items())
+    if how in {"left", "outer"}:
+        estimated_rows += sum(count for key, count in left_counts.items() if key not in right_counts)
+    if how in {"right", "outer"}:
+        estimated_rows += sum(count for key, count in right_counts.items() if key not in left_counts)
+    left_keys = {key for key in left_counts if missing not in key}
+    right_keys = {key for key in right_counts if missing not in key}
     left_unmatched = len(left_keys - right_keys)
     right_unmatched = len(right_keys - left_keys)
-    return {
+    return estimated_rows, {
         "left_distinct_key_count": len(left_keys),
         "right_distinct_key_count": len(right_keys),
         "left_unmatched_key_count": left_unmatched,
@@ -385,6 +424,41 @@ def _merge_how(join_behavior: str, current_is_left: bool) -> str:
     if current_is_left:
         return join_behavior
     return "right" if join_behavior == "left" else "left"
+
+
+def _enrich_semantic_rows(
+    analysis: pd.DataFrame,
+    lookup: pd.DataFrame,
+    analysis_fields: list[str],
+    lookup_fields: list[str],
+    relationship_id: str,
+) -> pd.DataFrame:
+    """Attach one lookup row per analysis row using exact, complete keys."""
+    keys = lookup[lookup_fields].astype(object).itertuples(index=False, name=None)
+    positions = {key: position for position, key in enumerate(keys)}
+    if len(positions) != len(lookup):
+        raise RelationshipExecutionError(
+            "semantic_lookup_key_not_unique",
+            "The lookup key is no longer unique. Revalidate the relationship.",
+            [{"relationship_id": relationship_id}],
+        )
+
+    analysis_keys = analysis[analysis_fields].astype(object).itertuples(index=False, name=None)
+    matched_positions = [
+        positions.get(key, -1) if all(pd.notna(value) for value in key) else -1
+        for key in analysis_keys
+    ]
+    if -1 in matched_positions:
+        # Missing rows must not promote integer IDs to imprecise floats before
+        # a later lookup uses those IDs as keys.
+        nullable_integer_types = {
+            column: f"{'U' if dtype.kind == 'u' else ''}Int{dtype.itemsize * 8}"
+            for column, dtype in lookup.dtypes.items()
+            if pd.api.types.is_integer_dtype(dtype) and not pd.api.types.is_extension_array_dtype(dtype)
+        }
+        lookup = lookup.astype(nullable_integer_types, copy=False)
+    matched = lookup.reset_index(drop=True).reindex(matched_positions).reset_index(drop=True)
+    return pd.concat([analysis.reset_index(drop=True), matched], axis=1)
 
 
 def _aggregate_governance(
@@ -507,6 +581,7 @@ def execute_analysis_context(value: Any) -> Dict[str, Any]:
     ordered_relationships = _validate_graph(
         context["source_ids"], relationships, context["primary_source_id"]
     )
+    _validate_execution_modes(ordered_relationships, context["primary_source_id"])
     if len(context["source_ids"]) == 1:
         source = sources[0]
         source_id = source["source_id"]
@@ -544,10 +619,9 @@ def execute_analysis_context(value: Any) -> Dict[str, Any]:
     joined_sources = {primary_id}
     join_order = []
     for step, relationship in enumerate(ordered_relationships, start=1):
-        _preflight_relationship_bounds(
-            relationship,
-            primary_rows=primary_rows,
-        )
+        semantic = relationship["execution_mode"] == "semantic"
+        if step == 1 and not semantic:
+            _preflight_relationship_bounds(relationship, primary_rows=primary_rows)
         left_id, right_id = relationship["left_source_id"], relationship["right_source_id"]
         current_is_left = left_id in joined_sources
         new_source_id = right_id if current_is_left else left_id
@@ -560,16 +634,27 @@ def execute_analysis_context(value: Any) -> Dict[str, Any]:
         ]
         current_fields = relationship_left_fields if current_is_left else relationship_right_fields
         new_fields = relationship_right_fields if current_is_left else relationship_left_fields
-        unmatched = _unmatched_diagnostics(result, new_frame, current_fields, new_fields)
+        if semantic:
+            new_frame = new_frame.dropna(subset=new_fields)
+            how = "left"
+        else:
+            how = _merge_how(relationship["join_behavior"], current_is_left)
+        estimated_rows, unmatched = _join_step_evidence(result, new_frame, current_fields, new_fields, how)
+        _enforce_preflight_limit(relationship["relationship_id"], estimated_rows, primary_rows)
         input_rows = len(result.index)
-        result = result.merge(
-            new_frame,
-            how=_merge_how(relationship["join_behavior"], current_is_left),
-            left_on=current_fields,
-            right_on=new_fields,
-            sort=False,
-            copy=False,
-        )
+        if semantic:
+            result = _enrich_semantic_rows(
+                result, new_frame, current_fields, new_fields, relationship["relationship_id"],
+            )
+        else:
+            result = result.merge(
+                new_frame,
+                how=how,
+                left_on=current_fields,
+                right_on=new_fields,
+                sort=False,
+                copy=False,
+            )
         output_rows = len(result.index)
         expansion_ratio = output_rows / max(primary_rows, 1)
         if output_rows > MAX_EXECUTION_ROWS or expansion_ratio > MAX_ROW_EXPANSION_RATIO:
@@ -589,7 +674,9 @@ def execute_analysis_context(value: Any) -> Dict[str, Any]:
             "relationship_id": relationship["relationship_id"],
             "from_source_id": left_id if current_is_left else right_id,
             "to_source_id": new_source_id,
+            "execution_mode": relationship["execution_mode"],
             "join_behavior": relationship["join_behavior"],
+            "filter_direction": relationship["filter_direction"],
             "left_fields": relationship_left_fields,
             "right_fields": relationship_right_fields,
             "input_row_count": input_rows,
@@ -643,7 +730,9 @@ def execute_analysis_context(value: Any) -> Dict[str, Any]:
                 "right_source_id": item["right_source_id"],
                 "field_pairs": deepcopy(item["field_pairs"]),
                 "cardinality": item["cardinality"],
+                "execution_mode": item["execution_mode"],
                 "join_behavior": item["join_behavior"],
+                "filter_direction": item["filter_direction"],
                 "source_fingerprints": deepcopy(item["source_fingerprints"]),
             }
             for item in ordered_relationships

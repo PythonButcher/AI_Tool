@@ -1,11 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
-import KeyCheckButton, { KeyIssueRows } from './KeyCheckButton';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { KeyIssueRows } from './KeyCheckButton';
 import './RelationshipInspector.css';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
 
-<<<<<<< Updated upstream
-=======
 const CARDINALITY_LABELS = {
   one_to_one: 'One to One (1:1)',
   one_to_many: 'One to Many (1:N)',
@@ -381,23 +379,33 @@ function matchesSubmittedRelationship(candidate, workspaceId, formData, expectAc
   return true;
 }
 
->>>>>>> Stashed changes
 function JoinKeyEvidence({ evidence, labels }) {
   return (
-    <ul>
+    <ul className="ri-evidence-list">
       {['left', 'right'].map((side) => {
         const rows = evidence[`${side}_row_count`];
         const missing = evidence[`${side}_missing_rows`];
         const repeated = evidence[`${side}_repeated_rows`];
         const nullRate = evidence[`${side}_null_rate`];
         const complete = missing == null ? nullRate < 1 : rows > missing;
+        const issueCount = (missing || 0) + (repeated || 0);
         return (
-          <li key={side}>
-            <strong>{labels[side]}</strong>
-            {' · '}{!complete || !rows ? 'No complete keys' : evidence[`${side}_unique`] ? 'Unique among complete keys' : 'Repeated keys'}
-            {missing == null ? ` · ${(nullRate * 100).toLocaleString()}% missing` : ` · ${missing} missing · ${repeated} rows with repeated keys`}
-            {' · '}{evidence[`${side}_unmatched_key_count`]} unmatched distinct keys
-            <KeyIssueRows issues={evidence[`${side}_issue_sample`]} issueCount={missing + repeated} />
+          <li key={side} className="ri-evidence-item">
+            <div className="ri-evidence-line">
+              <strong>{labels[side]}</strong>
+              {' · '}
+              {!complete || !rows
+                ? 'No complete keys'
+                : evidence[`${side}_unique`]
+                  ? 'Unique among complete keys'
+                  : 'Repeated keys'}
+              {missing == null
+                ? ` · ${(nullRate * 100).toLocaleString()}% missing`
+                : ` · ${missing} missing · ${repeated} rows with repeated keys`}
+              {' · '}
+              {evidence[`${side}_unmatched_key_count`]} unmatched distinct keys
+            </div>
+            <KeyIssueRows issues={evidence[`${side}_issue_sample`]} issueCount={issueCount} />
           </li>
         );
       })}
@@ -405,34 +413,109 @@ function JoinKeyEvidence({ evidence, labels }) {
   );
 }
 
-function RelationshipDiagnostics({ diagnostics, labels }) {
+function DiagnosticsGroups({ diagnostics, labels, executionMode, legacyJoinBehavior, fieldPairs }) {
+  if (!diagnostics || diagnostics.length === 0) return null;
+
+  const errors = diagnostics.filter((diag) => diag.severity === 'error');
+  const warnings = diagnostics.filter((diag) => diag.severity === 'warning');
+  const semanticDiag = diagnostics.find((diag) => diag.code === 'semantic_relationship_execution');
+  const infos = diagnostics.filter(
+    (diag) => diag.severity !== 'error'
+      && diag.severity !== 'warning'
+      && diag.code !== 'semantic_relationship_execution'
+  );
+  const profileDiag = diagnostics.find((diag) => diag.code === 'relationship_key_profile');
+  const coverageLines = describeCoverageLines(
+    profileDiag?.evidence,
+    executionMode,
+    legacyJoinBehavior,
+    labels,
+    fieldPairs,
+    semanticDiag?.evidence?.retained_unmatched_sides
+  );
+
   return (
-    <ul className="diagnostics-list">
-      {diagnostics.map((diag) => (
-        <li key={diag.code} className={`diagnostic-item severity-${diag.severity}`}>
-          {diag.message}
-          {diag.code === 'relationship_key_profile' && diag.evidence && (
-            <JoinKeyEvidence evidence={diag.evidence} labels={labels} />
+    <div className="ri-diagnostics-stack">
+      {errors.length > 0 && (
+        <div className="ri-diag-group ri-diag-errors" role="alert">
+          <div className="ri-diag-group-header">
+            <span className="ri-diag-group-title">Blocking issues</span>
+            <span className="ri-diag-group-meta">Prevents activation</span>
+          </div>
+          <ul className="ri-diagnostics-list">
+            {errors.map((diag, idx) => (
+              <li key={`${diag.code}-${idx}`} className="ri-diagnostic-item severity-error">
+                <div className="ri-diagnostic-message">{diag.message}</div>
+                {diag.next_action && <div className="ri-next-action">{diag.next_action}</div>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {warnings.length > 0 && (
+        <div className="ri-diag-group ri-diag-warnings" role="status">
+          <div className="ri-diag-group-header">
+            <span className="ri-diag-group-title">Warnings</span>
+            <span className="ri-diag-group-meta">Review before activating</span>
+          </div>
+          <ul className="ri-diagnostics-list">
+            {warnings.map((diag, idx) => (
+              <li key={`${diag.code}-${idx}`} className="ri-diagnostic-item severity-warning">
+                <div className="ri-diagnostic-message">{diag.message}</div>
+                {diag.next_action && <div className="ri-next-action">{diag.next_action}</div>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {(coverageLines.length > 0 || infos.length > 0) && (
+        <div className="ri-diag-group ri-diag-coverage" aria-label="Row coverage">
+          <div className="ri-diag-group-header">
+            <span className="ri-diag-group-title">Coverage &amp; key profile</span>
+            <span className="ri-diag-group-meta">Informational</span>
+          </div>
+
+          {coverageLines.length > 0 && (
+            <ul className="ri-coverage-list">
+              {coverageLines.map((line) => (
+                <li key={line.key} className="ri-coverage-line">{line.text}</li>
+              ))}
+            </ul>
           )}
-          {diag.next_action && <div className="next-action">{diag.next_action}</div>}
-        </li>
-      ))}
-    </ul>
+
+          {infos.length > 0 && (
+            <ul className="ri-diagnostics-list">
+              {infos.map((diag, idx) => (
+                <li key={`${diag.code}-${idx}`} className="ri-diagnostic-item severity-info">
+                  <div className="ri-diagnostic-message">{diag.message}</div>
+                  {diag.code === 'relationship_key_profile' && diag.evidence && (
+                    <JoinKeyEvidence evidence={diag.evidence} labels={labels} />
+                  )}
+                  {diag.next_action && <div className="ri-next-action">{diag.next_action}</div>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
-const RelationshipInspector = ({ workspaceId, relationship, sources, onSave, onCancel, onRefresh }) => {
+const RelationshipInspector = ({
+  workspaceId,
+  relationship,
+  sources,
+  onSave,
+  onCancel,
+  onRefresh,
+}) => {
   const isDraft = !relationship.relationship_id;
+  const editorId = relationship.relationship_id || relationship._draftId || 'draft';
+  const identityKey = `${workspaceId || ''}::${editorId}`;
 
-<<<<<<< Updated upstream
-  const [formData, setFormData] = useState({
-    left_source_id: relationship.left_source_id || '',
-    right_source_id: relationship.right_source_id || '',
-    cardinality: relationship.cardinality || 'one_to_one',
-    join_behavior: relationship.join_behavior || 'inner',
-    filter_direction: relationship.filter_direction || 'none',
-    field_pairs: relationship.field_pairs || [],
-=======
   const [savedRecord, setSavedRecord] = useState(relationship);
   const [formData, setFormData] = useState(() => buildInitialFormData(relationship));
   const [version, setVersion] = useState(relationship.version);
@@ -447,19 +530,13 @@ const RelationshipInspector = ({ workspaceId, relationship, sources, onSave, onC
     diagnostics: null,
     loading: false,
     error: '',
->>>>>>> Stashed changes
   });
 
-  const [version, setVersion] = useState(relationship.version);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState(null);
-  const [diagnostics, setDiagnostics] = useState(relationship.diagnostics || []);
+  const isSubmitting = pendingAction !== null;
+  const isSuggested = Boolean(savedRecord.is_suggested || relationship.is_suggested);
+  const executionMode = formData.execution_mode;
+  const isLegacy = executionMode === 'legacy_merge';
 
-<<<<<<< Updated upstream
-  const leftSource = sources.find(s => s.source_id === formData.left_source_id);
-  const rightSource = sources.find(s => s.source_id === formData.right_source_id);
-  const sourceLabels = {
-=======
   const mountedRef = useRef(true);
   const dismissedRef = useRef(false);
   const mutationLockRef = useRef(false);
@@ -528,32 +605,46 @@ const RelationshipInspector = ({ workspaceId, relationship, sources, onSave, onC
   );
 
   const sourceLabels = useMemo(() => ({
->>>>>>> Stashed changes
     left: leftSource?.alias || leftSource?.name || 'Left source',
     right: rightSource?.alias || rightSource?.name || 'Right source',
-  };
-  const canCheckKeys = leftSource && rightSource && leftSource.source_id !== rightSource.source_id
-    && formData.field_pairs.length > 0
-    && formData.field_pairs.every(pair => pair.left_field && pair.right_field);
-  const showingSavedDiagnostics = !isDraft
-    && formData.cardinality === relationship.cardinality
-    && JSON.stringify(formData.field_pairs) === JSON.stringify(relationship.field_pairs);
+  }), [leftSource, rightSource]);
 
-  const currentRelIdRef = useRef(relationship.relationship_id || relationship._draftId);
+  const validationError = useMemo(() => validateFormData(formData), [formData]);
+  const canCheckKeys = Boolean(leftSource && rightSource && !validationError);
+  const currentKeySignature = useMemo(
+    () => buildKeySignature(workspaceId, formData.left_source_id, formData.right_source_id, formData.field_pairs),
+    [workspaceId, formData.left_source_id, formData.right_source_id, formData.field_pairs]
+  );
+  const currentConfigSignature = useMemo(
+    () => buildConfigSignature(workspaceId, editorId, formData),
+    [workspaceId, editorId, formData]
+  );
+
+  const showingSavedDiagnostics = !isDraft
+    && formData.left_source_id === (savedRecord.left_source_id || '')
+    && formData.right_source_id === (savedRecord.right_source_id || '')
+    && formData.cardinality === (savedRecord.cardinality || 'one_to_one')
+    && (!isLegacy || (
+      formData.legacy_join_behavior === (savedRecord.join_behavior || 'left')
+      && formData.legacy_filter_direction === (savedRecord.filter_direction || 'left_to_right')
+    ))
+    && currentKeySignature
+      === buildKeySignature(workspaceId, savedRecord.left_source_id, savedRecord.right_source_id, savedRecord.field_pairs);
+
+  const handleDismiss = useCallback(() => {
+    dismissedRef.current = true;
+    previewSeqRef.current += 1;
+    mutationSeqRef.current += 1;
+    previewAbortRef.current?.abort();
+    mutationAbortRef.current?.abort();
+    mutationLockRef.current = false;
+    setPendingAction(null);
+    if (onCancel) {
+      onCancel();
+    }
+  }, [onCancel]);
 
   useEffect(() => {
-<<<<<<< Updated upstream
-    // Only reset form data and diagnostics if the selected relationship ID (or draft ID) changes.
-    const currentId = relationship.relationship_id || relationship._draftId;
-    if (currentId !== currentRelIdRef.current) {
-      setFormData({
-        left_source_id: relationship.left_source_id || '',
-        right_source_id: relationship.right_source_id || '',
-        cardinality: relationship.cardinality || 'one_to_one',
-        join_behavior: relationship.join_behavior || 'inner',
-        filter_direction: relationship.filter_direction || 'none',
-        field_pairs: relationship.field_pairs || [],
-=======
     const onKeyDown = (event) => {
       if (event.key === 'Escape') {
         handleDismiss();
@@ -706,52 +797,8 @@ const RelationshipInspector = ({ workspaceId, relationship, sources, onSave, onC
         diagnostics: null,
         loading: false,
         error: err?.message || 'Could not reach the key preview service. Retry when available.',
->>>>>>> Stashed changes
       });
-      setError(null);
-      currentRelIdRef.current = currentId;
     }
-<<<<<<< Updated upstream
-    setDiagnostics(relationship.diagnostics || []);
-    // Always sync authoritative version
-    setVersion(relationship.version);
-  }, [relationship]);
-
-  const handleFieldChange = (index, field, value) => {
-    const newPairs = [...formData.field_pairs];
-    newPairs[index] = { ...newPairs[index], [field]: value };
-    setFormData({ ...formData, field_pairs: newPairs });
-  };
-
-  const addFieldPair = () => {
-    setFormData({
-      ...formData,
-      field_pairs: [...formData.field_pairs, { left_field: '', right_field: '' }]
-    });
-  };
-
-  const removeFieldPair = (index) => {
-    const newPairs = formData.field_pairs.filter((_, i) => i !== index);
-    setFormData({ ...formData, field_pairs: newPairs });
-  };
-
-  const handleSave = async () => {
-    // Prevent empty or duplicate fields
-    if (formData.field_pairs.length === 0) {
-      setError('At least one field pair is required.');
-      return;
-    }
-    const leftFields = new Set();
-    const rightFields = new Set();
-    for (const pair of formData.field_pairs) {
-      if (!pair.left_field || !pair.right_field) {
-        setError('Both left and right fields must be selected for all pairs.');
-        return;
-      }
-      if (leftFields.has(pair.left_field)) {
-        setError(`Left field "${pair.left_field}" is repeated.`);
-        return;
-=======
   }, [relationship.relationship_id, relationship._draftId, autoDetectCardinality]);
 
   useEffect(() => {
@@ -1051,52 +1098,22 @@ const RelationshipInspector = ({ workspaceId, relationship, sources, onSave, onC
         && submittedFormData.legacy_join_behavior !== savedRecord.join_behavior
       ) {
         legacySwapFields.join_behavior = submittedFormData.legacy_join_behavior;
->>>>>>> Stashed changes
       }
-      if (rightFields.has(pair.right_field)) {
-        setError(`Right field "${pair.right_field}" is repeated.`);
-        return;
+      if (
+        submittedFormData.legacy_filter_direction
+        && submittedFormData.legacy_filter_direction !== savedRecord.filter_direction
+      ) {
+        legacySwapFields.filter_direction = submittedFormData.legacy_filter_direction;
       }
-      leftFields.add(pair.left_field);
-      rightFields.add(pair.right_field);
     }
 
-    setIsSubmitting(true);
-    setError(null);
+    setPendingAction(actionKind);
+    setErrorState(null);
+    if (actionKind !== 'reconcile') {
+      setMutationDiagnostics(null);
+    }
+
     try {
-<<<<<<< Updated upstream
-      let res;
-      if (isDraft) {
-        if (!formData.left_source_id || !formData.right_source_id) {
-           setError('Both Left and Right sources must be selected.');
-           setIsSubmitting(false);
-           return;
-        }
-        res = await fetch(`${API_URL}/api/data-workspaces/${workspaceId}/relationships`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            left_source_id: formData.left_source_id,
-            right_source_id: formData.right_source_id,
-            field_pairs: formData.field_pairs,
-            cardinality: formData.cardinality,
-            join_behavior: formData.join_behavior,
-            filter_direction: formData.filter_direction,
-            validate: true
-          })
-        });
-      } else {
-        res = await fetch(`${API_URL}/api/data-workspaces/${workspaceId}/relationships/${relationship.relationship_id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            version,
-            field_pairs: formData.field_pairs,
-            cardinality: formData.cardinality,
-            join_behavior: formData.join_behavior,
-            filter_direction: formData.filter_direction
-          })
-=======
       let url = '';
       let method = 'POST';
       let body = null;
@@ -1208,22 +1225,55 @@ const RelationshipInspector = ({ workspaceId, relationship, sources, onSave, onC
           canRetry: true,
           uncertainOutcome: true,
           lastAction: actionKind,
->>>>>>> Stashed changes
         });
+        return;
       }
 
-      const data = await res.json();
-      if (!res.ok) {
-        if (data.error?.diagnostics) {
-          setDiagnostics(data.error.diagnostics);
+      const data = parsed.data;
+      if (!response.ok) {
+        const errCode = data.error?.code || `http_${response.status}`;
+        const errMessage = data.error?.message || 'Unable to complete relationship update.';
+        const errDiagnostics = Array.isArray(data.error?.diagnostics) ? data.error.diagnostics : null;
+
+        if (errDiagnostics) {
+          setMutationDiagnostics(errDiagnostics);
         }
-        throw new Error(data.error?.message || 'Failed to save relationship');
+
+        if (response.status === 409 && errCode === 'relationship_version_conflict' && !isDraft && onRefresh) {
+          try {
+            const refreshed = await onRefresh(relationship.relationship_id);
+            if (guardMutationResponse(seq, startedWorkspaceId, startedIdentityKey, controller)) {
+              return;
+            }
+            if (refreshed && refreshed.version != null) {
+              setVersion(refreshed.version);
+              setErrorState({
+                message: `${errMessage} Refreshed to version ${refreshed.version} while keeping your edits. Review and retry when ready.`,
+                code: errCode,
+                canRetry: true,
+                uncertainOutcome: false,
+                lastAction: actionKind,
+              });
+              return;
+            }
+          } catch (refreshErr) {
+            if (guardMutationResponse(seq, startedWorkspaceId, startedIdentityKey, controller)) {
+              return;
+            }
+          }
+        }
+
+        const isUncertain = response.status >= 500;
+        setErrorState({
+          message: errMessage,
+          code: errCode,
+          canRetry: true,
+          uncertainOutcome: isUncertain,
+          lastAction: actionKind,
+        });
+        return;
       }
 
-<<<<<<< Updated upstream
-      setDiagnostics(data.relationship?.diagnostics || []);
-      await onSave(data.relationship);
-=======
       if (actionKind === 'delete') {
         if (onCancel) onCancel();
         if (onRefresh) await onRefresh();
@@ -1259,38 +1309,26 @@ const RelationshipInspector = ({ workspaceId, relationship, sources, onSave, onC
       if (onSave) {
         await onSave(savedRel);
       }
->>>>>>> Stashed changes
     } catch (err) {
-      setError(err.message);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleValidate = async () => {
-    if (isDraft) return;
-    setIsSubmitting(true);
-    setError(null);
-    try {
-      const res = await fetch(`${API_URL}/api/data-workspaces/${workspaceId}/relationships/${relationship.relationship_id}/validate`, {
-        method: 'POST'
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (data.error?.diagnostics) setDiagnostics(data.error.diagnostics);
-        throw new Error(data.error?.message || 'Validation failed');
+      if (err?.name === 'AbortError') return;
+      if (guardMutationResponse(seq, startedWorkspaceId, startedIdentityKey, controller)) {
+        return;
       }
-
-      setDiagnostics(data.relationship?.diagnostics || []);
-      await onSave(data.relationship);
-    } catch (err) {
-      setError(err.message);
+      setErrorState({
+        message: err?.message || 'Service unavailable. Refresh to check saved links before retrying.',
+        code: 'network_error',
+        canRetry: true,
+        uncertainOutcome: true,
+        lastAction: actionKind,
+      });
     } finally {
-      setIsSubmitting(false);
+      if (seq === mutationSeqRef.current) {
+        mutationLockRef.current = false;
+        if (mountedRef.current && !dismissedRef.current) {
+          setPendingAction(null);
+        }
+      }
     }
-<<<<<<< Updated upstream
-  };
-=======
   }, [
     autoDetectCardinality,
     formData,
@@ -1306,70 +1344,94 @@ const RelationshipInspector = ({ workspaceId, relationship, sources, onSave, onC
     onCancel,
     onRefresh,
   ]);
->>>>>>> Stashed changes
 
-  const handleActivation = async (activate) => {
-    setIsSubmitting(true);
-    setError(null);
-    try {
-      const payload = { version };
-      if (activate) {
-        payload.is_active = true;
-        payload.is_confirmed = true;
-      } else {
-        payload.is_active = false;
-      }
+  const handleExplicitRetry = useCallback(async () => {
+    if (!errorState || mutationLockRef.current) return;
+    const { lastAction, uncertainOutcome } = errorState;
 
-      const res = await fetch(`${API_URL}/api/data-workspaces/${workspaceId}/relationships/${relationship.relationship_id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (data.error?.diagnostics) setDiagnostics(data.error.diagnostics);
-        // Refresh version if conflict
-        if (data.error?.code === 'relationship_version_conflict' || data.error?.code === 'relationship_not_activatable' || data.error?.code === 'relationship_confirmation_required') {
-           const reconciledRel = await onRefresh(relationship.relationship_id); // Trigger parent to reload this relationship from server to reconcile
-           if (reconciledRel) {
-              setVersion(reconciledRel.version);
-              setDiagnostics(reconciledRel.diagnostics || []);
-           }
+    if (uncertainOutcome && onRefresh) {
+      mutationLockRef.current = true;
+      const seq = ++mutationSeqRef.current;
+      const startedWorkspaceId = workspaceId;
+      const startedIdentityKey = identityKey;
+      setPendingAction('reconcile');
+      setErrorState(null);
+
+      try {
+        const refreshedList = await onRefresh();
+        if (
+          !mountedRef.current
+          || dismissedRef.current
+          || seq !== mutationSeqRef.current
+          || workspaceIdRef.current !== startedWorkspaceId
+          || identityKeyRef.current !== startedIdentityKey
+        ) {
+          return;
         }
-        throw new Error(data.error?.message || `Failed to ${activate ? 'activate' : 'deactivate'} relationship`);
-      }
 
-      setDiagnostics(data.relationship?.diagnostics || []);
-      await onSave(data.relationship);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+        const list = Array.isArray(refreshedList) ? refreshedList : [];
+        const expectActive = lastAction === 'activate';
+        const matched = !isDraft
+          ? list.find((item) => item.relationship_id === relationship.relationship_id)
+          : list.find((item) => matchesSubmittedRelationship(item, workspaceId, formData, expectActive));
 
-  const handleDelete = async () => {
-    if (!window.confirm('Are you sure you want to delete this relationship?')) return;
-    setIsSubmitting(true);
-    setError(null);
-    try {
-      const res = await fetch(`${API_URL}/api/data-workspaces/${workspaceId}/relationships/${relationship.relationship_id}`, {
-        method: 'DELETE'
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error?.message || 'Failed to delete relationship');
+        if (!isDraft && matched) {
+          setVersion(matched.version);
+          if (matchesSubmittedRelationship(matched, workspaceId, formData, expectActive)) {
+            setSavedRecord(matched);
+            setSavedDiagnostics(matched.diagnostics || []);
+            setStatusNotice(`Synced version ${matched.version} from the server. No duplicate write was sent.`);
+            if (onSave) await onSave(matched);
+            return;
+          }
+          setErrorState({
+            message: `Refreshed server state (version ${matched.version}) without losing your edits. Click the action again to submit.`,
+            code: 'reconciled_after_uncertain_outcome',
+            canRetry: true,
+            uncertainOutcome: false,
+            lastAction,
+          });
+          return;
+        }
+
+        if (isDraft && matched) {
+          setSavedRecord(matched);
+          setSavedDiagnostics(matched.diagnostics || []);
+          setStatusNotice('The relationship was already recorded on the server and has been synced.');
+          if (onSave) await onSave(matched);
+          return;
+        }
+
+        setErrorState({
+          message: 'Verified the relationship was not yet recorded. Review and retry to save.',
+          code: 'reconciled_not_saved',
+          canRetry: true,
+          uncertainOutcome: false,
+          lastAction,
+        });
+      } catch (err) {
+        if (!mountedRef.current || dismissedRef.current || seq !== mutationSeqRef.current) return;
+        setErrorState({
+          message: err?.message || 'Could not refresh workspace relationships. Try again when the service is available.',
+          code: 'reconcile_failed',
+          canRetry: true,
+          uncertainOutcome: true,
+          lastAction,
+        });
+      } finally {
+        if (seq === mutationSeqRef.current) {
+          mutationLockRef.current = false;
+          if (mountedRef.current && !dismissedRef.current) {
+            setPendingAction(null);
+          }
+        }
       }
-      onCancel();
-      if (onRefresh) await onRefresh();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setIsSubmitting(false);
+      return;
     }
-<<<<<<< Updated upstream
-  };
-=======
+
+    if (lastAction) {
+      await executeMutation(lastAction);
+    }
   }, [errorState, onRefresh, workspaceId, identityKey, isDraft, relationship.relationship_id, formData, onSave, executeMutation]);
 
   const semanticDiag = useMemo(
@@ -1426,190 +1488,258 @@ const RelationshipInspector = ({ workspaceId, relationship, sources, onSave, onC
 
   const canSwap = Boolean(formData.left_source_id && formData.right_source_id && !isSubmitting);
   const canActivate = Boolean(!validationError && !isSubmitting);
->>>>>>> Stashed changes
 
   return (
-    <div className="relationship-inspector">
+    <aside
+      className="relationship-inspector"
+      role="dialog"
+      aria-label={isDraft ? 'Create Relationship' : 'Edit Relationship'}
+    >
       <div className="inspector-header">
-        <h3>{isDraft ? 'Create Relationship' : 'Edit Relationship'}</h3>
-        <button className="close-btn" onClick={onCancel} aria-label="Close">&times;</button>
+        <div className="ri-header-copy">
+          <h3>{isDraft ? 'Create Relationship' : 'Edit Relationship'}</h3>
+          {isLegacy ? (
+            <span className="ri-header-meta">Legacy merge · Read-only semantics</span>
+          ) : isSuggested ? (
+            <span className="ri-header-meta">
+              {relationship.evidence?.constraint_name
+                ? `PostgreSQL FK · ${relationship.evidence.constraint_name}`
+                : 'Suggested semantic link'}
+            </span>
+          ) : (
+            <span className="ri-header-meta">Semantic lookup</span>
+          )}
+        </div>
+        <button
+          type="button"
+          className="close-btn"
+          onClick={handleDismiss}
+          aria-label="Close"
+        >
+          &times;
+        </button>
       </div>
 
       <div className="inspector-body">
-        {error && (
+        {errorState && (
           <div className="inspector-alert error" role="alert">
-            {error}
+            <div className="ri-alert-message">{errorState.message}</div>
+            {errorState.canRetry && (
+              <div className="ri-alert-actions">
+                <button
+                  type="button"
+                  className="ri-btn ri-btn-ghost ri-btn-sm"
+                  onClick={handleExplicitRetry}
+                  disabled={isSubmitting}
+                >
+                  {errorState.uncertainOutcome ? 'Refresh & reconcile' : 'Retry'}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {isDraft && isSuggested && relationship.explanation && (
+          <div className="ri-provenance-note" role="note">
+            {relationship.explanation}
           </div>
         )}
 
         {!isDraft && (
-          <div className="status-panel">
-            <div className="status-row">
-              <span className="status-label">Validation:</span>
-              <span className={`status-value badge-${relationship.validation_state}`}>
-                {relationship.validation_state}
-              </span>
+          <dl className="status-panel">
+            <div className="status-cell">
+              <dt className="status-label">Validation</dt>
+              <dd className={`status-value badge-${savedRecord.validation_state}`}>
+                {savedRecord.validation_state}
+              </dd>
             </div>
-            <div className="status-row">
-              <span className="status-label">Status:</span>
-              <span className={`status-value ${relationship.is_active ? 'active' : 'inactive'}`}>
-                {relationship.is_active ? 'Active' : 'Inactive'}
-              </span>
+            <div className="status-cell">
+              <dt className="status-label">Status</dt>
+              <dd className={`status-value ${savedRecord.is_active ? 'active' : 'inactive'}`}>
+                {savedRecord.is_active ? 'Active' : 'Inactive'}
+              </dd>
             </div>
-            <div className="status-row">
-              <span className="status-label">Confirmed:</span>
-              <span>{relationship.is_confirmed ? 'Yes' : 'No'}</span>
+            <div className="status-cell">
+              <dt className="status-label">Mode</dt>
+              <dd className="status-value">{isLegacy ? 'Legacy merge' : 'Semantic'}</dd>
             </div>
-            <div className="status-row">
-              <span className="status-label">Version:</span>
-              <span>{relationship.version}</span>
+            <div className="status-cell">
+              <dt className="status-label">Version</dt>
+              <dd className="status-value">{version ?? savedRecord.version}</dd>
             </div>
-            <div className="status-row">
-              <span className="status-label">Validated:</span>
-              <span>{relationship.validated_at ? new Date(relationship.validated_at).toLocaleString() : 'Never'}</span>
+            <div className="status-cell status-cell-wide">
+              <dt className="status-label">Confirmed</dt>
+              <dd className="status-value">{savedRecord.is_confirmed ? 'Yes' : 'No'}</dd>
             </div>
-          </div>
+            <div className="status-cell status-cell-wide">
+              <dt className="status-label">Validated</dt>
+              <dd className="status-value">
+                {savedRecord.validated_at ? new Date(savedRecord.validated_at).toLocaleString() : 'Never'}
+              </dd>
+            </div>
+          </dl>
         )}
 
-        <div className="form-section">
+        <section className="ri-section">
+          <div className="ri-section-header">
+            <h4 className="ri-section-title">Tables &amp; Matching Columns</h4>
+            <button
+              type="button"
+              className="ri-btn ri-btn-ghost ri-btn-sm"
+              onClick={handleSwapOrder}
+              disabled={!canSwap}
+              aria-label="Swap source order"
+            >
+              ↔ Swap order
+            </button>
+          </div>
+
           <div className="source-headers">
             {isDraft ? (
               <select
+                aria-label="First source"
                 value={formData.left_source_id}
-<<<<<<< Updated upstream
-                onChange={(e) => setFormData({...formData, left_source_id: e.target.value, field_pairs: [{left_field: '', right_field: ''}]})}
-=======
                 onChange={(e) => updateFormConfig((prev) => ({
                   ...prev,
                   left_source_id: e.target.value,
                   field_pairs: [{ left_field: '', right_field: '' }],
                 }), { resetAutoCardinality: true })}
->>>>>>> Stashed changes
                 className="source-select"
+                disabled={isSubmitting}
               >
-                <option value="">Select Left Source...</option>
-                {sources.map(s => <option key={s.source_id} value={s.source_id}>{s.alias || s.name}</option>)}
+                <option value="">Select First Source...</option>
+                {sources.map((src) => (
+                  <option key={src.source_id} value={src.source_id}>
+                    {src.alias || src.name}
+                  </option>
+                ))}
               </select>
             ) : (
-              <div className="source-name" title={leftSource?.name}>{leftSource?.alias || leftSource?.name || 'Left Source'}</div>
+              <div className="source-name" title={leftSource?.name}>
+                {sourceLabels.left}
+              </div>
             )}
 
-            <div className="link-icon">↔</div>
+            <span className="link-icon" aria-hidden="true">→</span>
 
             {isDraft ? (
               <select
+                aria-label="Second source"
                 value={formData.right_source_id}
-<<<<<<< Updated upstream
-                onChange={(e) => setFormData({...formData, right_source_id: e.target.value, field_pairs: [{left_field: '', right_field: ''}]})}
-=======
                 onChange={(e) => updateFormConfig((prev) => ({
                   ...prev,
                   right_source_id: e.target.value,
                   field_pairs: [{ left_field: '', right_field: '' }],
                 }), { resetAutoCardinality: true })}
->>>>>>> Stashed changes
                 className="source-select"
+                disabled={isSubmitting}
               >
-                <option value="">Select Right Source...</option>
-                {sources.map(s => <option key={s.source_id} value={s.source_id}>{s.alias || s.name}</option>)}
+                <option value="">Select Second Source...</option>
+                {sources.map((src) => (
+                  <option key={src.source_id} value={src.source_id}>
+                    {src.alias || src.name}
+                  </option>
+                ))}
               </select>
             ) : (
-              <div className="source-name" title={rightSource?.name}>{rightSource?.alias || rightSource?.name || 'Right Source'}</div>
+              <div className="source-name" title={rightSource?.name}>
+                {sourceLabels.right}
+              </div>
             )}
           </div>
 
           <div className="field-pairs">
-            <h4>Field Pairs</h4>
             {formData.field_pairs.map((pair, idx) => (
               <div key={idx} className="field-pair-row">
                 <select
+                  aria-label={`Left field ${idx + 1}`}
                   value={pair.left_field}
                   onChange={(e) => handleFieldChange(idx, 'left_field', e.target.value)}
                   className="field-select"
+                  disabled={isSubmitting}
                 >
                   <option value="">Select field...</option>
-                  {leftSource?.schema?.map(f => <option key={f.name} value={f.name}>{f.name}</option>)}
+                  {leftSource?.schema?.map((field) => (
+                    <option key={field.name} value={field.name}>{field.name}</option>
+                  ))}
                 </select>
 
-                <span className="equals-sign">=</span>
+                <span className="equals-sign" aria-hidden="true">=</span>
 
                 <select
+                  aria-label={`Right field ${idx + 1}`}
                   value={pair.right_field}
                   onChange={(e) => handleFieldChange(idx, 'right_field', e.target.value)}
                   className="field-select"
+                  disabled={isSubmitting}
                 >
                   <option value="">Select field...</option>
-                  {rightSource?.schema?.map(f => <option key={f.name} value={f.name}>{f.name}</option>)}
+                  {rightSource?.schema?.map((field) => (
+                    <option key={field.name} value={field.name}>{field.name}</option>
+                  ))}
                 </select>
 
                 <button
+                  type="button"
                   className="remove-pair-btn"
                   onClick={() => removeFieldPair(idx)}
-                  disabled={formData.field_pairs.length <= 1}
+                  disabled={formData.field_pairs.length <= 1 || isSubmitting}
                   title="Remove pair"
-                >&times;</button>
+                  aria-label={`Remove field pair ${idx + 1}`}
+                >
+                  &times;
+                </button>
               </div>
             ))}
-            <button className="btn-secondary btn-small add-pair-btn" onClick={addFieldPair}>
+            <button
+              type="button"
+              className="ri-btn ri-btn-ghost ri-btn-sm add-pair-btn"
+              onClick={addFieldPair}
+              disabled={isSubmitting}
+            >
               + Add Field Pair
             </button>
           </div>
 
-          <div className="config-grid">
-            <div className="config-group">
-              <label>Cardinality</label>
-              <select
-                value={formData.cardinality}
-                onChange={(e) => setFormData({...formData, cardinality: e.target.value})}
-              >
-                <option value="one_to_one">One to One (1:1)</option>
-                <option value="one_to_many">One to Many (1:N)</option>
-                <option value="many_to_one">Many to One (N:1)</option>
-                <option value="many_to_many">Many to Many (N:M)</option>
-              </select>
+          {recommendation && (
+            <div className="ri-recommendation" role="status" aria-live="polite">
+              <div className="ri-recommendation-copy">
+                <div className="ri-recommendation-title">
+                  {recommendation.isBlockedM2M
+                    ? 'Observed keys repeat on both sides'
+                    : recommendation.needsSwap
+                      ? `Suggested order: ${recommendation.targetLeftLabel} → ${recommendation.targetRightLabel}`
+                      : `Suggested cardinality: ${CARDINALITY_LABELS[recommendation.recommendedCardinality] || recommendation.recommendedCardinality}`}
+                </div>
+                <div className="ri-recommendation-detail">
+                  {recommendation.isBlockedM2M
+                    ? 'Both sides contain duplicate keys (Many to Many), which is blocked from active execution.'
+                    : recommendation.needsSwap
+                      ? `Key preview observed ${CARDINALITY_LABELS[recommendation.recommendedCardinality] || recommendation.recommendedCardinality} when ${recommendation.targetLeftLabel} is first. You may also keep the current order with valid reversed cardinality.`
+                      : `Key preview observed ${CARDINALITY_LABELS[recommendation.recommendedCardinality] || recommendation.recommendedCardinality} for the selected columns.`}
+                </div>
+              </div>
+              {!recommendation.isBlockedM2M && (
+                <button
+                  type="button"
+                  className="ri-btn ri-btn-secondary ri-btn-sm"
+                  onClick={handleApplyRecommendation}
+                  disabled={isSubmitting}
+                >
+                  {recommendation.needsSwap ? 'Use recommended order & cardinality' : 'Use recommended cardinality'}
+                </button>
+              )}
             </div>
+          )}
+        </section>
 
-            <div className="config-group">
-              <label>Join Behavior</label>
-              <select
-                value={formData.join_behavior}
-                onChange={(e) => setFormData({...formData, join_behavior: e.target.value})}
-              >
-                <option value="inner">Inner</option>
-                <option value="left">Left</option>
-                <option value="right">Right</option>
-                <option value="full">Full Outer</option>
-              </select>
-            </div>
-
-            <div className="config-group">
-              <label>Filter Direction</label>
-              <select
-                value={formData.filter_direction}
-                onChange={(e) => setFormData({...formData, filter_direction: e.target.value})}
-              >
-                <option value="none">None</option>
-                <option value="left_to_right">Left → Right</option>
-                <option value="right_to_left">Right → Left</option>
-                <option value="both">Both</option>
-              </select>
-            </div>
+        <section className="ri-section">
+          <div className="ri-section-header">
+            <h4 className="ri-section-title">
+              {isLegacy ? 'Cardinality & Legacy Semantics' : 'Cardinality & Lookup Behavior'}
+            </h4>
           </div>
-        </div>
 
-<<<<<<< Updated upstream
-        {canCheckKeys && (
-          <div className="diagnostics-section" aria-label="Join key check">
-            <KeyCheckButton
-              key={JSON.stringify([workspaceId, relationship.relationship_id || relationship._draftId, version, formData])}
-              endpoint={`/api/data-workspaces/${encodeURIComponent(workspaceId)}/relationship-key-preview`}
-              payload={formData}
-              className="btn-secondary"
-              disabled={isSubmitting}
-            >
-              {({ diagnostics: preview }) => <RelationshipDiagnostics diagnostics={preview} labels={sourceLabels} />}
-            </KeyCheckButton>
-=======
           <div className="config-group">
             <label htmlFor="ri-cardinality">Cardinality</label>
             <select
@@ -1751,64 +1881,74 @@ const RelationshipInspector = ({ workspaceId, relationship, sources, onSave, onC
             {pendingAction === 'deactivate' && 'Deactivating relationship…'}
             {pendingAction === 'delete' && 'Deleting relationship…'}
             {pendingAction === 'reconcile' && 'Refreshing server state…'}
->>>>>>> Stashed changes
           </div>
         )}
 
-        {showingSavedDiagnostics && diagnostics.length > 0 && (
-          <div className="diagnostics-section">
-            <h4>Diagnostics</h4>
-            <RelationshipDiagnostics diagnostics={diagnostics} labels={sourceLabels} />
-          </div>
-        )}
+        <div className="ri-footer-primary">
+          <button
+            type="button"
+            className="ri-btn ri-btn-primary"
+            onClick={() => executeMutation('activate')}
+            disabled={!canActivate}
+            aria-busy={pendingAction === 'activate'}
+          >
+            {pendingAction === 'activate' ? 'Saving and activating…' : 'Save and activate'}
+          </button>
+        </div>
 
-        {!isDraft && (
-          <div className="edit-warning">
-            Note: Saving changes will deactivate the relationship and require fresh validation.
-          </div>
-        )}
-      </div>
+        <div className="ri-footer-secondary">
+          <button
+            type="button"
+            className="ri-btn ri-btn-secondary"
+            onClick={() => executeMutation('draft')}
+            disabled={isSubmitting}
+          >
+            {isDraft ? 'Save draft' : 'Save inactive'}
+          </button>
 
-      <div className="inspector-footer">
-        <div className="footer-left">
           {!isDraft && (
             <button
-              className="btn-secondary"
-              onClick={() => handleActivation(!relationship.is_active)}
-              disabled={isSubmitting}
-            >
-              {relationship.is_active ? 'Deactivate' : 'Activate'}
-            </button>
-          )}
-          {!isDraft && (
-            <button
-              className="btn-secondary"
-              onClick={handleValidate}
+              type="button"
+              className="ri-btn ri-btn-secondary"
+              onClick={() => executeMutation('validate')}
               disabled={isSubmitting}
             >
               Validate
             </button>
           )}
+
+          {!isDraft && savedRecord.is_active && (
+            <button
+              type="button"
+              className="ri-btn ri-btn-secondary"
+              onClick={() => executeMutation('deactivate')}
+              disabled={isSubmitting}
+            >
+              Deactivate
+            </button>
+          )}
+
           {!isDraft && (
             <button
-              className="btn-danger"
-              onClick={handleDelete}
+              type="button"
+              className="ri-btn ri-btn-danger-ghost"
+              onClick={() => executeMutation('delete')}
               disabled={isSubmitting}
             >
               Delete
             </button>
           )}
-        </div>
-        <div className="footer-right">
-          <button className="btn-secondary" onClick={onCancel} disabled={isSubmitting}>
+
+          <button
+            type="button"
+            className="ri-btn ri-btn-ghost"
+            onClick={handleDismiss}
+          >
             Cancel
-          </button>
-          <button className="btn-primary" onClick={handleSave} disabled={isSubmitting}>
-            {isDraft ? 'Create' : 'Save Changes'}
           </button>
         </div>
       </div>
-    </div>
+    </aside>
   );
 };
 

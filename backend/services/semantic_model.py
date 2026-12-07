@@ -382,8 +382,6 @@ def build_namespaced_semantic_model(
             )
         if collection == "dimensions" and display_label == "Inventory Category":
             aliases_for_matching.extend(["Category", "Inventory Category", "Categories"])
-<<<<<<< Updated upstream
-=======
         if collection == "metrics" and is_sole_additive_measure:
             human_alias = humanize_identifier(alias)
             if human_alias:
@@ -397,7 +395,6 @@ def build_namespaced_semantic_model(
                     # business concept itself (case_status.status_name -> status).
                     aliases_for_matching.extend([humanize_identifier(name_prefix), humanize_identifier(alias)])
                     break
->>>>>>> Stashed changes
         namespaced["aliases"] = list(
             dict.fromkeys(candidate for candidate in aliases_for_matching if candidate)
         )
@@ -436,10 +433,18 @@ def build_namespaced_semantic_model(
         source_id = source["source_id"]
         alias = aliases[source_id]
         model = finalize_semantic_model(semantic_models.get(source_id))
+        def _is_identifier_field(field_name: str) -> bool:
+            lowered = str(field_name or "").strip().lower()
+            return any(
+                lowered == keyword or lowered.endswith(f"_{keyword}")
+                for keyword in IDENTIFIER_KEYWORDS
+            )
+
         additive_metric_ids = [
             str(candidate.get("id") or candidate.get("name") or "")
             for candidate in (model.get("metrics") or [])
             if isinstance(candidate, dict)
+            and not _is_identifier_field(candidate.get("field") or candidate.get("name") or "")
             and (candidate.get("expression") or {}).get("type") == "column_aggregation"
             and str(candidate.get("default_aggregation") or (candidate.get("expression") or {}).get("aggregation") or "").lower() == "sum"
         ]
