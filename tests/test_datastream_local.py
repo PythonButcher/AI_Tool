@@ -1,8 +1,10 @@
 from argparse import Namespace
+from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
 import json
 import os
 import subprocess
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -184,31 +186,67 @@ def test_desktop_session_only_starts_once_and_can_be_signaled(tmp_path):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows named events")
-def test_repeat_launch_reopens_ready_hub_but_skips_startup_and_shutdown(tmp_path, monkeypatch):
+def test_relaunch_waits_for_previous_owner_and_ignores_duplicate_clicks(tmp_path, monkeypatch):
     session = DesktopSession(tmp_path)
-    opened = []
-    monkeypatch.setattr(desktop, "open_hub", opened.append)
-    monkeypatch.setattr(desktop, "hub_ready", lambda port=3000: False)
+    new_worker_started = Event()
+    python = tmp_path / "python.exe"
+    args = (session, tmp_path, python, tmp_path / "slipstream")
+    prepare = Mock(return_value=python)
 
-    with session.own() as wait:
-        assert wait is not None
-        assert desktop.reopen_running_hub(session) is False
-        assert opened == []
+    def released_ports(_):
+        assert not session.is_active()
+        prepare.assert_not_called()
+        return True
 
+    def start(*args, **kwargs):
+        assert kwargs["cwd"] == desktop.ROOT
+        assert session.is_active() and session.is_ready() is False
+        new_worker_started.set()
+        return Mock(poll=lambda: None, wait=lambda: 0)
+
+    monkeypatch.setattr(desktop, "wait_for_released_ports", released_ports)
+    monkeypatch.setattr(desktop, "prepare_dependencies", prepare)
+    worker = Mock(side_effect=start)
+    monkeypatch.setattr(desktop.subprocess, "Popen", worker)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with session.own() as old_wait:
+            assert desktop.refresh_session(*args) == 0
+            assert not old_wait(0)
+            session.mark_ready()
+            replacement = executor.submit(desktop.refresh_session, *args)
+            assert old_wait(3)
+            assert desktop.refresh_session(*args) == 0
+            prepare.assert_not_called()
+        try:
+            assert new_worker_started.wait(3)
+            assert desktop.refresh_session(*args) == 0
+            assert not session.is_stopping()
+        finally:
+            session.mark_ready()
+        assert replacement.result(timeout=3) == 0
+    worker.assert_called_once()
+    prepare.assert_called_once()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows named events")
+def test_stop_cancels_pending_replacement(tmp_path, monkeypatch):
+    session = DesktopSession(tmp_path)
+    prepare = Mock()
+    monkeypatch.setattr(desktop, "prepare_dependencies", prepare)
+    with ThreadPoolExecutor(max_workers=1) as executor, session.own() as old_wait:
         session.mark_ready()
-        assert desktop.reopen_running_hub(session) is True
-        assert opened == [f"http://localhost:{local.DEFAULT_PORTS['hub']}"]
-
+        replacement = executor.submit(desktop.refresh_session, session, tmp_path, tmp_path / "python", tmp_path)
+        assert old_wait(3)
         session.stop()
-        assert desktop.reopen_running_hub(session) is False
-        assert len(opened) == 1
+        assert replacement.result(timeout=3) == 0
+    prepare.assert_not_called()
 
 
-def test_repeat_launch_falls_back_to_hub_probe_for_legacy_sessions(monkeypatch):
-    opened = []
-    monkeypatch.setattr(desktop, "open_hub", opened.append)
-    monkeypatch.setattr(desktop, "hub_ready", lambda port=3000: True)
-    legacy = SimpleNamespace(is_stopping=lambda: False, is_ready=lambda: None)
-
-    assert desktop.reopen_running_hub(legacy) is True
-    assert opened == [f"http://localhost:{local.DEFAULT_PORTS['hub']}"]
+def test_relaunch_waits_for_port_release_and_reuses_standalone_slipstream(monkeypatch):
+    hub_port = local.DEFAULT_PORTS["hub"]
+    free = Mock(side_effect=[RuntimeError("old Hub still listening"), *[None] * len(local.DEFAULT_PORTS)])
+    monkeypatch.setattr(desktop, "require_free", free)
+    monkeypatch.setattr(desktop, "slipstream_ready", lambda: True)
+    assert desktop.wait_for_released_ports(Mock(return_value=False))
+    assert [call.args[0] for call in free.call_args_list] == [hub_port, *local.DEFAULT_PORTS.values()]

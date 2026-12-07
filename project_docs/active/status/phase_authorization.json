@@ -162,6 +162,11 @@
     "instruction": "Keep the launcher, have the command handle first-run setup, and remove the manual Windows setup section from the root README.",
     "codex_frontend_implementation_authorized": false
   },
+  "windows_launcher_restart_repair_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-12-06",
+    "scope": "Restart launcher-owned Datastream services from the current checkout, serialize startup and restart, preserve local data and external services, and verify the Windows entrypoint with a live relaunch."
+  },
   "hub_sign_in_implementation_authorization": {
     "approved_by": "User",
     "approved_at": "2026-12-03",
