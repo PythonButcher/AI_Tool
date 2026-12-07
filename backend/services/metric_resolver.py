@@ -768,14 +768,15 @@ class MetricResolver:
         if not group_values:
             return "All Data"
         if len(group_values) == 1:
-            return str(next(iter(group_values.values())))
+            single = next(iter(group_values.values()))
+            return "(Blank)" if single is None or single == "" else str(single)
         labels_by_field = {
             definition.get("field"): definition.get("label") or definition.get("name")
             for definition in group_defs
             if isinstance(definition, dict) and definition.get("field")
         }
         parts = [
-            f"{labels_by_field.get(field) or field}: {value}"
+            f"{labels_by_field.get(field) or field}: {'(Blank)' if value is None or value == '' else value}"
             for field, value in group_values.items()
         ]
         return " | ".join(parts)

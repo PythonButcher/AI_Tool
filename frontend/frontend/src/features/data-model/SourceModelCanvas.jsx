@@ -197,9 +197,15 @@ const SourceModelCanvas = ({ workspaceId }) => {
       left_source_id: params.source,
       right_source_id: params.target,
       field_pairs: [{ left_field: params.sourceHandle, right_field: params.targetHandle }],
+<<<<<<< Updated upstream
       cardinality: 'one_to_one',
       join_behavior: 'inner',
       filter_direction: 'none'
+=======
+      cardinality: 'many_to_one',
+      execution_mode: 'semantic',
+      autoDetectCardinality: true,
+>>>>>>> Stashed changes
     });
     setSelectedRelationship(null);
   }, []);
@@ -344,6 +350,7 @@ const SourceModelCanvas = ({ workspaceId }) => {
   return (
     <div className="source-model-canvas">
       {workspace && (
+<<<<<<< Updated upstream
         <div className="canvas-header" style={{ position: 'absolute', top: 16, right: 16, zIndex: 10 }}>
           <button
             ref={businessObjectsBtnRef}
@@ -368,6 +375,116 @@ const SourceModelCanvas = ({ workspaceId }) => {
             setSelectedRelationship(null);
           }} aria-label="Create Relationship">Create Relationship</button>
           <button className="btn btn-primary" onClick={() => setShowAddSource(true)} aria-label="Add Source">Add Source</button>
+=======
+        <div className="canvas-command-bar">
+          {isPostgresWorkspace && (
+            <section className="declared-links-tray" aria-label="Declared PostgreSQL links">
+              <div className="declared-links-header">
+                <span className="declared-links-title">Declared links</span>
+                {candidatesLoading ? (
+                  <span className="declared-links-status" role="status" aria-live="polite">
+                    Loading foreign keys…
+                  </span>
+                ) : (
+                  visibleCandidates.length > 0 && (
+                    <span className="declared-links-count">
+                      {visibleCandidates.length} available
+                    </span>
+                  )
+                )}
+              </div>
+
+              {candidatesError ? (
+                <div className="declared-links-error" role="alert">
+                  <span>{candidatesError}</span>
+                  <button
+                    type="button"
+                    className="declared-retry-btn"
+                    onClick={() => fetchCandidates(workspaceId)}
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : !candidatesLoading && visibleCandidates.length === 0 ? (
+                <div className="declared-links-empty" role="status">
+                  {candidates.length > 0
+                    ? 'All declared links are already configured.'
+                    : 'No declared foreign keys found.'}
+                </div>
+              ) : (
+                <ul className="declared-links-list">
+                  {visibleCandidates.map((candidate) => {
+                    const leftLabel = sourceLabelById[candidate.left_source_id] || candidate.left_source_id;
+                    const rightLabel = sourceLabelById[candidate.right_source_id] || candidate.right_source_id;
+                    const columnsText = formatFieldPairsSummary(candidate.field_pairs);
+                    const cardinalityCode = CARDINALITY_SHORT[candidate.cardinality] || '';
+                    return (
+                      <li key={candidate.candidate_id} className="declared-link-row">
+                        <button
+                          type="button"
+                          className="declared-link-btn"
+                          onClick={() => handleSelectCandidate(candidate)}
+                        >
+                          <span className="declared-link-top">
+                            <span className="declared-link-tables">
+                              {leftLabel} → {rightLabel}
+                            </span>
+                            {cardinalityCode && (
+                              <span className="declared-link-cardinality">{cardinalityCode}</span>
+                            )}
+                          </span>
+                          <span className="declared-link-columns">{columnsText}</span>
+                          {candidate.evidence?.constraint_name && (
+                            <span className="declared-link-meta">
+                              {candidate.evidence.constraint_name}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          )}
+
+          <div className="canvas-header">
+            <button
+              ref={businessObjectsBtnRef}
+              type="button"
+              className="btn btn-secondary bo-entry-btn"
+              onClick={() => setShowBusinessObjects(true)}
+              aria-label="Business Objects"
+              aria-expanded={showBusinessObjects}
+            >
+              Business Objects
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => openDraft({
+                _draftId: Date.now(),
+                left_source_id: '',
+                right_source_id: '',
+                field_pairs: [{ left_field: '', right_field: '' }],
+                cardinality: 'many_to_one',
+                execution_mode: 'semantic',
+                autoDetectCardinality: true,
+              })}
+              aria-label="Create Relationship"
+            >
+              Create Relationship
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setShowAddSource(true)}
+              aria-label="Add Source"
+            >
+              Add Source
+            </button>
+          </div>
+>>>>>>> Stashed changes
         </div>
       )}
 

@@ -134,12 +134,42 @@ def _normalize_contract(payload: Dict[str, Any], *, require_sources: bool) -> Di
     if require_sources or "field_pairs" in payload:
         normalized["field_pairs"] = _normalize_field_pairs(payload.get("field_pairs"))
 
+<<<<<<< Updated upstream
     enum_fields = {
         "cardinality": (CARDINALITIES, "one_to_many"),
         "join_behavior": (JOIN_BEHAVIORS, "left"),
         "filter_direction": (FILTER_DIRECTIONS, "left_to_right"),
+=======
+    if existing is None:
+        # Older API clients sending an explicit join retain their existing contract.
+        default_mode = "legacy_merge" if payload.get("join_behavior") is not None else "semantic"
+        mode = payload.get("execution_mode", default_mode)
+        if mode not in ("legacy_merge", "semantic"):
+            raise SourceRelationshipError("invalid_relationship", "Unknown relationship execution_mode.")
+        normalized["execution_mode"] = mode
+    else:
+        mode = existing["execution_mode"]
+        if payload.get("execution_mode", mode) != mode:
+            raise SourceRelationshipError(
+                "relationship_execution_mode_immutable",
+                "Changing relationship execution mode requires creating and confirming a new relationship.",
+            )
+
+    infer_cardinality = (
+        mode == "semantic"
+        and require_sources
+        and existing is None
+        and payload.get("cardinality") is None
+    )
+    enum_fields = {
+        "cardinality": (CARDINALITIES, "many_to_one" if mode == "semantic" else "one_to_many"),
+>>>>>>> Stashed changes
     }
     for field, (allowed, default) in enum_fields.items():
+        if field == "cardinality" and infer_cardinality:
+            normalized["cardinality"] = default
+            normalized["_infer_cardinality"] = True
+            continue
         if require_sources or field in payload:
             value = payload.get(field, default)
             if not isinstance(value, str) or value not in allowed:
@@ -403,6 +433,86 @@ def _evaluate_relationship(
         }
 
     profile = _profile_keys(left, right, left_fields, right_fields, sample_issues=preview)
+<<<<<<< Updated upstream
+=======
+    semantic = relationship["execution_mode"] == "semantic"
+    inferred_fields: Dict[str, Any] = {}
+    if semantic and relationship.get("_infer_cardinality"):
+        inferred_cardinality = _observed_cardinality(profile["left_unique"], profile["right_unique"])
+        relationship = {
+            **relationship,
+            "cardinality": inferred_cardinality,
+            "filter_direction": SEMANTIC_FILTER_DIRECTIONS[inferred_cardinality],
+        }
+        inferred_fields = {
+            "cardinality": inferred_cardinality,
+            "filter_direction": SEMANTIC_FILTER_DIRECTIONS[inferred_cardinality],
+        }
+    if preview or semantic:
+        left_id, right_id = left_source["source_id"], right_source["source_id"]
+        primary_id = workspace["primary_source_id"]
+        edges = _active_edges(workspace["workspace_id"], relationship.get("relationship_id"))
+        left_at_grain = _has_path(edges, primary_id, left_id)
+        right_at_grain = _has_path(edges, primary_id, right_id)
+    if semantic:
+        aliases = {item["source_id"]: item["alias"] for item in workspace["sources"]}
+        left_label = aliases.get(left_source["source_id"]) or left_source.get("name") or "left source"
+        right_label = aliases.get(right_source["source_id"]) or right_source.get("name") or "right source"
+        many_side = semantic_many_side(relationship["cardinality"])
+        grain_side = None
+        if left_at_grain != right_at_grain:
+            grain_side = "left" if left_at_grain else "right"
+        retained_side = many_side or (grain_side if relationship["cardinality"] == "one_to_one" else None)
+        retained_sides = [retained_side] if retained_side else []
+        if many_side and grain_side and grain_side != many_side:
+            diagnostics.append(_diagnostic(
+                "semantic_reverse_traversal_unsupported",
+                "error",
+                "This path would expand the analysis from unique keys to repeating rows.",
+                "Choose an analysis primary source on the repeating side or use a model at that grain.",
+            ))
+        if relationship["cardinality"] != "many_to_many":
+            if retained_sides == ["left"]:
+                execution_message = (
+                    f"Keep every {left_label} row and add {right_label} details where available. "
+                    "Missing lookup values stay blank."
+                )
+            elif retained_sides == ["right"]:
+                execution_message = (
+                    f"Keep every {right_label} row and add {left_label} details where available. "
+                    "Missing lookup values stay blank."
+                )
+            else:
+                execution_message = (
+                    "Devstream keeps the analysis rows and adds matching values. Missing lookup values are blank."
+                )
+            diagnostics.append(_diagnostic(
+                "semantic_relationship_execution",
+                "info",
+                execution_message,
+                "Save the relationship to apply this lookup in the active model.",
+                retained_unmatched_sides=retained_sides,
+                filter_direction=relationship["filter_direction"],
+            ))
+    else:
+        retained_sides = {
+            "inner": [], "left": ["left"], "right": ["right"], "full": ["left", "right"],
+        }[relationship["join_behavior"]]
+    profile["retained_unmatched_sides"] = retained_sides
+    if preview:
+        left_unique, right_unique = profile["left_unique"], profile["right_unique"]
+        profile["observed_cardinality"] = _observed_cardinality(left_unique, right_unique)
+        positions = {source["source_id"]: index for index, source in enumerate(workspace["sources"])}
+        # Prefer the primary-connected side. With no anchor, use the repeating
+        # side first and fall back to the workspace's stable source order.
+        swap = (right_at_grain, not right_unique, -positions[right_id]) > (
+            left_at_grain, not left_unique, -positions[left_id]
+        )
+        profile["recommended_order"] = "swap" if swap else "as_selected"
+        profile["recommended_cardinality"] = (
+            _observed_cardinality(right_unique, left_unique) if swap else profile["observed_cardinality"]
+        )
+>>>>>>> Stashed changes
     diagnostics.append(
         _diagnostic(
             "relationship_key_profile",
@@ -481,6 +591,7 @@ def _evaluate_relationship(
     else:
         validation_state = "valid"
     return {
+        **inferred_fields,
         "validation_state": validation_state,
         "diagnostics": diagnostics,
         "source_fingerprints": _source_fingerprints(left_source, right_source),
@@ -513,6 +624,16 @@ def create_relationship(workspace_id: str, payload: Dict[str, Any]) -> Dict[str,
         "updated_at": timestamp,
         "validated_at": None,
     }
+<<<<<<< Updated upstream
+=======
+    expected_workspace_version = None
+    if payload.get("is_active"):
+        result, expected_workspace_version = _prepare_activation(record, payload)
+        record.update(result)
+    elif payload.get("validate"):
+        record.update(_evaluate_relationship(record), validated_at=timestamp)
+    record.pop("_infer_cardinality", None)
+>>>>>>> Stashed changes
     try:
         return persist_relationship(record)
     except SourceRelationshipRepositoryError as exc:

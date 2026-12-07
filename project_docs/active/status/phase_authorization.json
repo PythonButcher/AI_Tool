@@ -136,6 +136,23 @@
   },
   "user_implementation_authorization": {
     "approved_by": "User",
+<<<<<<< Updated upstream
+=======
+    "approved_at": "2026-12-06",
+    "evidence": "Direct user authorization in desktop chat: 'Take full ownership of the Devstream relationship overhaul, including the frontend, backend, API contracts, and tests... You have my authorization to change Codex's backend implementation wherever necessary.'",
+    "instruction": "Own end-to-end Devstream Power BI-style semantic relationship authoring, engine execution, API contracts, AI Chat court_cms parity against PostgreSQL, and live browser verification while preserving Portal publishing work.",
+    "codex_frontend_implementation_authorized": false
+  },
+  "postgres_relationship_workflow_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-12-05",
+    "evidence": "The relationship workflow assignment says Start implementation work now.",
+    "instruction": "Implement relationship guidance, atomic activation and AI Chat reuse against disposable PostgreSQL. Hand off the editor to Gemini desktop.",
+    "codex_frontend_implementation_authorized": false
+  },
+  "windows_launcher_implementation_authorization": {
+    "approved_by": "User",
+>>>>>>> Stashed changes
     "approved_at": "2026-12-04",
     "evidence": "The user requested a clickable Windows command that starts all connected services, displays only the Hub, and asked to get started and document the work.",
     "instruction": "Keep the launcher, have the command handle first-run setup, and remove the manual Windows setup section from the root README.",
@@ -754,6 +771,7 @@
     "acceptance": "Accepted by the user in chat on 2026-11-22."
   },
   "allowed_paths": [
+<<<<<<< Updated upstream
     "backend/app.py",
     "backend/analytics/query.py",
     "backend/devstream_reports.py",
@@ -837,6 +855,40 @@
     "project_docs/active/active_gate/README.md",
     "project_docs/active/status/project_execution_status.md",
     "project_docs/active/status/phase_authorization.json"
+=======
+    "backend/db/backend_db.py",
+    "backend/repositories/saved_dataset_repository.py",
+    "backend/repositories/source_relationship_repository.py",
+    "backend/routes/source_relationships.py",
+    "backend/services/source_relationships.py",
+    "backend/services/relationship_execution.py",
+    "backend/services/semantic_model.py",
+    "backend/services/metric_resolver.py",
+    "backend/decision_engine/chat_service.py",
+    "frontend/frontend/src/features/ai/AIShell.jsx",
+    "frontend/frontend/src/features/ai/AIShell.test.jsx",
+    "frontend/frontend/src/features/data-model/RelationshipInspector.jsx",
+    "frontend/frontend/src/features/data-model/RelationshipInspector.css",
+    "frontend/frontend/src/features/data-model/RelationshipInspector.test.jsx",
+    "frontend/frontend/src/features/data-model/SourceModelCanvas.jsx",
+    "frontend/frontend/src/features/data-model/SourceModelCanvas.css",
+    "frontend/frontend/src/features/data-model/SourceModelCanvas.test.jsx",
+    "backend/services/postgres_workspace.py",
+    "backend/services/workspace_context.py",
+    "tests/test_source_relationships.py",
+    "tests/test_relationship_execution.py",
+    "tests/test_postgres_workspace.py",
+    "tests/test_saved_datasets.py",
+    "project_docs/active/contracts/multiple_data_source_relationships.md",
+    "project_docs/active/contracts/postgres_workspace.md",
+    "project_docs/active/active_gate/README.md",
+    "project_docs/active/status/project_execution_status.md",
+    "project_docs/active/status/phase_authorization.json",
+    "project_docs/active/ai_hand_off/devstream_report_publishing.md",
+    "project_docs/active/ai_hand_off/postgres_relationship_workflow.md",
+    "project_docs/archive/devstream_report_publishing_branch_handoff.md",
+    "project_docs/archive/postgres_relationship_workflow_completed_2026_12_06.md"
+>>>>>>> Stashed changes
   ],
   "review_only_allowed_paths": [
     "project_docs/active/reviews/**",
