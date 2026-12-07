@@ -207,8 +207,8 @@ class PostgresWorkspaceIntegrationTests(unittest.TestCase):
             self.assertEqual(reopened['workspace']['workspace_id'], workspace_id)
             self.assertGreater(reopened['workspace']['version'], workspace['version'])
             self.assertEqual(reopened['full_data'], saved['full_data'])
-            records = self.request('GET', '/api/datahub/list')
-            self.assertNotIn('path', next(item for item in records if item['id'] == left_id))
+            self.assertEqual(self.request('GET', '/api/datahub/list'), [])
+            self.assertEqual(self.request('GET', '/api/datahub/datasets'), {'datasets': []})
             rows = self.request('POST', '/api/datahub/fetch_rows', json={'dataset_ids': [right_id]})['datasets'][right_id]['data']
             self.assertEqual({row['segment'] for row in rows}, {'Retail', 'Enterprise'})
             turn, answer = self.chat(workspace_id, 'Show total revenue for Retail segment', retail)

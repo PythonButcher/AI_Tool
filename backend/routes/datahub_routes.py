@@ -7,6 +7,7 @@ import sqlite3
 from flask import Blueprint, current_app, jsonify, request
 
 from backend.db.backend_db import get_db_connection
+from backend.repositories.saved_dataset_repository import list_legacy_catalog_sources
 from backend.services import saved_datasets, semantic_model_builder
 from backend.services.data_catalog_lineage import (
     GovernancePolicyError,
@@ -210,12 +211,8 @@ def _deserialize_dataset_record(row):
 
 @datahub_bp.route('/list', methods=['GET'])
 def get_all_datasets():
-    conn = get_db_connection()
-    conn.row_factory = sqlite3.Row
-    rows = conn.execute(
-        "SELECT * FROM datahub_datasets WHERE locator_kind <> 'managed_file' OR source_kind = 'sql'"
-    ).fetchall()
-    conn.close()
+    with closing(get_db_connection()) as conn:
+        rows = list_legacy_catalog_sources(conn)
 
     datasets = [_deserialize_dataset_record(row) for row in rows]
     return jsonify(datasets), 200

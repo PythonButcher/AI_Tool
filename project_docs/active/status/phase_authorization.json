@@ -357,6 +357,11 @@
     "instruction": "Deliver a working end-to-end PostgreSQL workflow for choosing a database, tables and optional columns, creating relationships, and reusing the saved dataset or semantic model.",
     "codex_frontend_implementation_authorized": true
   },
+  "postgres_data_hub_visibility_repair_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-12-06",
+    "scope": "Correct the reported automatic listing of PostgreSQL tables in Data Hub before an explicit dataset or semantic model save. Codex owns the backend repair, contract and focused verification."
+  },
   "platform_entry_acceptance": {
     "accepted_by": "User",
     "accepted_at": "2026-11-25",
@@ -860,6 +865,8 @@
     "project_docs/active/status/phase_authorization.json",
     "backend/db/backend_db.py",
     "backend/repositories/saved_dataset_repository.py",
+    "backend/services/saved_datasets.py",
+    "backend/routes/datahub_routes.py",
     "backend/repositories/source_relationship_repository.py",
     "backend/routes/source_relationships.py",
     "backend/services/source_relationships.py",

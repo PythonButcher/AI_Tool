@@ -50,6 +50,21 @@ def get_saved_dataset(conn, dataset_id):
     return record
 
 
+def list_legacy_catalog_sources(conn, dataset_id=None):
+    """List registered sources and PostgreSQL sources with a saved legacy model."""
+    return conn.execute('''
+        SELECT source.* FROM datahub_datasets source
+        WHERE (? IS NULL OR source.id = ?)
+          AND (source.locator_kind <> 'managed_file' OR (
+              source.source_kind = 'sql' AND EXISTS (
+                  SELECT 1 FROM semantic_model_revisions model
+                  WHERE model.dataset_id = source.id AND model.legacy_source_id = source.id
+              )
+          ))
+        ORDER BY COALESCE(source.created_at, source.uploadedAt) DESC, source.id
+    ''', (dataset_id, dataset_id)).fetchall()
+
+
 def public_record(record):
     definition = record['definition']
     row_count, column_count = definition.get('shape', (None, None))

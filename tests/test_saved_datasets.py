@@ -84,7 +84,7 @@ print(json.dumps(response.get_json()))
     return json.loads(result.stdout)
 
 
-def test_postgres_snapshots_remain_discoverable_without_publishing_uploads(app):
+def test_postgres_snapshots_enter_data_hub_only_after_an_explicit_save(app):
     client = app.test_client()
     uploaded = upload(client, b'id,units\n1,3\n')
     key = 9223372036854775806
@@ -99,8 +99,35 @@ def test_postgres_snapshots_remain_discoverable_without_publishing_uploads(app):
         'semantic_model': infer_semantic_model_from_dataframe(dataframe, dataset_name='orders', source='postgres_snapshot'),
     }])
     source_id = imported['source']['source_id']
+    assert client.get('/api/datahub/datasets').get_json() == {'datasets': []}
+    assert client.get('/api/datahub/list').get_json() == []
+    assert client.post(f'/api/datahub/datasets/{source_id}/open').status_code == 404
+    assert client.get(f'/api/data-sources/{source_id}').status_code == 200
+
+    named = save(client, **save_request(imported['workspace'], 'save-postgres-orders', kind='current'))
     datasets = client.get('/api/datahub/datasets').get_json()['datasets']
-    assert [(item['dataset_id'], item['source_kind']) for item in datasets] == [(source_id, 'sql')]
+    assert datasets == [named]
+    assert client.get('/api/datahub/list').get_json() == []
+    opened = reopen(client, named['dataset_id'])
+    assert opened['full_data'] == [{'id': str(key), 'units': 4}]
+    assert opened['analysis_context']['source_ids'] == [source_id]
+
+    model_path = f'/api/datahub/datasets/{source_id}/semantic-models'
+    authoring = client.get(model_path).get_json()
+    key_field = next(field['field_id'] for field in authoring['fields'] if field['name'] == 'id')
+    response = client.post(model_path, json={
+        'request_id': 'save-postgres-semantic-model',
+        'expected_dataset_revision': None,
+        'expected_dependency': authoring['dataset']['dependencies'][0],
+        'definition': {
+            'name': 'Orders model', 'fact': {'grain': 'One row per order', 'key_field_ids': [key_field]},
+            'dimensions': [], 'metrics': [],
+        },
+    })
+    assert response.status_code == 201, response.get_json()
+    assert {item['dataset_id'] for item in client.get('/api/datahub/datasets').get_json()['datasets']} == {
+        named['dataset_id'], source_id,
+    }
     legacy = client.get('/api/datahub/list').get_json()
     assert [item['id'] for item in legacy] == [source_id]
     assert 'path' not in legacy[0]
@@ -112,6 +139,7 @@ def test_postgres_snapshots_remain_discoverable_without_publishing_uploads(app):
     assert client.post('/api/datahub/register', json={'id': source_id, 'name': 'Replace', 'path': 'other.csv'}).status_code == 409
     registered = client.post('/api/datahub/register', json={'id': 'legacy', 'name': 'Legacy file', 'path': 'other.csv'})
     assert registered.status_code == 201, registered.get_json()
+    assert {item['id'] for item in client.get('/api/datahub/list').get_json()} == {'legacy', source_id}
 
 
 def test_named_upload_reuses_bytes_and_reopens_all_pages_with_distinct_ids(app):

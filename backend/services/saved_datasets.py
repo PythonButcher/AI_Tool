@@ -379,11 +379,7 @@ def list_datasets() -> list[dict]:
             named.append(repository.public_record(record))
         legacy = [
             {'dataset_id': row['id'], 'kind': 'legacy', 'revision': None, **serialize_source(row)}
-            for row in conn.execute('''
-                SELECT source.* FROM datahub_datasets source
-                WHERE source.locator_kind <> 'managed_file' OR source.source_kind = 'sql'
-                ORDER BY COALESCE(source.created_at, source.uploadedAt) DESC, source.id
-            ''')
+            for row in repository.list_legacy_catalog_sources(conn)
         ]
     return named + legacy
 
@@ -444,9 +440,10 @@ def _open_named(conn, record):
 
 
 def _open_legacy(conn, dataset_id):
-    source = get_source(dataset_id, connection=conn)
-    if source is None or (source['locator_kind'] == 'managed_file' and source['source_kind'] != 'sql'):
+    rows = repository.list_legacy_catalog_sources(conn, dataset_id)
+    if not rows:
         raise SavedDatasetError('saved_dataset_not_found', 'Dataset not found in Data Hub.', 404)
+    source = serialize_source(rows[0])
     candidates = conn.execute('''
         SELECT workspace.workspace_id FROM data_workspaces workspace
         JOIN workspace_sources member ON member.workspace_id = workspace.workspace_id AND member.source_id = ?
