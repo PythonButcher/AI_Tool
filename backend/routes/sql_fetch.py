@@ -10,7 +10,8 @@ from psycopg.rows import dict_row
 
 from backend.repositories.source_workspace_repository import list_sql_workspaces
 from backend.services.postgres_workspace import (
-    PostgresWorkspaceError, _connection_config, discover_databases, discover_tables, import_workspace, open_workspace,
+    PostgresWorkspaceError, _connection_config, delete_workspace, discover_databases, discover_tables,
+    import_workspace, open_workspace,
 )
 from backend.services.semantic_model import infer_semantic_model_from_dataframe
 from backend.services.workspace_context import WorkspaceContextError
@@ -75,6 +76,11 @@ def postgres_saved_workspaces():
 @sql_fetch_bp.post('/api/postgres/workspaces/<workspace_id>/open')
 def postgres_open_workspace(workspace_id):
     return _postgres_response(open_workspace, workspace_id)
+
+
+@sql_fetch_bp.delete('/api/postgres/workspaces/<workspace_id>')
+def postgres_delete_workspace(workspace_id):
+    return _postgres_response(delete_workspace, workspace_id, status=204)
 
 
 @sql_fetch_bp.route('/api/db/connect', methods=['POST'])

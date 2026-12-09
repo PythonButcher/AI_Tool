@@ -829,7 +829,7 @@
 }
 
 .platform-hub__account-btn {
-  border-radius: 999px;
+  border-radius: 7px;
   background: transparent;
 }
 
@@ -1774,7 +1774,7 @@ body:has(#devstream-workspace[hidden]) > .MuiTooltip-popper {
 
 .platform-hub[data-reader] .datastream-account summary {
   border: 0;
-  border-radius: 999px;
+  border-radius: 7px;
   background: transparent;
 }
 

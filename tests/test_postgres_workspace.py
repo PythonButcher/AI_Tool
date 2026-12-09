@@ -143,6 +143,31 @@ class PostgresWorkspaceIntegrationTests(unittest.TestCase):
         self.assertEqual(answer['content']['summary']['value'], expected)
         return body, answer
 
+    def test_delete_saved_model_by_id_preserves_other_models_and_snapshots(self):
+        first = self.request('POST', '/api/postgres/workspaces', 201, json=self.payload)
+        second = self.request('POST', '/api/postgres/workspaces', 201, json=self.payload)
+        upload = self.request('POST', '/api/upload', data={'file': (BytesIO(b'id,total\n1,10\n'), 'manual.csv')})
+        first_id = first['workspace']['workspace_id']
+        second_id = second['workspace']['workspace_id']
+        upload_id = upload['workspace']['workspace_id']
+        path = f'/api/postgres/workspaces/{first_id}'
+
+        with patch.object(psycopg, 'connect', side_effect=AssertionError('Unexpected PostgreSQL connection')):
+            self.assertEqual(self.client.delete(path).status_code, 204)
+            self.assertEqual(self.client.delete(path).status_code, 204)
+            self.assertEqual(self.request('POST', f'{path}/open', 404)['error']['code'], 'postgres_workspace_not_found')
+            self.assertEqual(self.request('DELETE', f'/api/postgres/workspaces/{upload_id}', 404)['error']['code'],
+                             'postgres_workspace_not_found')
+            self.assertEqual(self.request('DELETE', '/api/postgres/workspaces/absent', 404)['error']['code'],
+                             'postgres_workspace_not_found')
+            listed = self.request('GET', '/api/postgres/workspaces')['workspaces']
+            self.assertEqual([model['workspace_id'] for model in listed], [second_id])
+            self.assertEqual(self.request('POST', f'/api/postgres/workspaces/{second_id}/open')['full_data'], second['full_data'])
+
+        self.assertEqual(source_workspace_repository.get_workspace(first_id), first['workspace'])
+        self.assertIsNotNone(source_workspace_repository.get_workspace(upload_id))
+        self.assertEqual(len(load_datahub_dataset(first['source']['source_id'])['dataframe']), len(first['full_data']))
+
     def test_discover_import_relationship_and_reopen_without_connection(self):
         catalog = self.request('POST', '/api/postgres/databases', json=self.settings)
         self.assertIn(self.settings['dbname'], catalog['databases'])

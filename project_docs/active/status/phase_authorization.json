@@ -1,8 +1,16 @@
 {
   "schema_version": 1,
   "authorized_work": {
-    "name": "Publish approved Devstream reports to the Portal",
+    "name": "Delete saved PostgreSQL models",
     "allowed_paths": [
+      "backend/db/backend_db.py",
+      "backend/repositories/source_workspace_repository.py",
+      "backend/services/postgres_workspace.py",
+      "backend/routes/sql_fetch.py",
+      "tests/test_postgres_workspace.py",
+      "frontend/frontend/src/features/database/DatabaseConnectForm*",
+      "project_docs/active/contracts/postgres_workspace.md",
+      "project_docs/active/future/devstream_report_publishing_handoff.md",
       "AGENTS.md",
       "project_docs/active/rules/CODEX_FRONTEND_GUARDRAIL_READ_FIRST.md",
       "backend/app.py",
@@ -71,7 +79,7 @@
     ]
   },
   "authorization_state": "AUTHORIZED",
-  "lifecycle_state": "IN PROGRESS",
+  "lifecycle_state": "AWAITING USER ACCEPTANCE",
   "windows_startup_acceptance_checkpoint": {
     "lifecycle_state": "AWAITING USER ACCEPTANCE",
     "owner": "User",
@@ -146,6 +154,13 @@
     "scope": "Relationship validation, grain selection, execution, metric aggregation, contract and regression tests. Portal ownership remains unchanged."
   },
   "user_implementation_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-12-08",
+    "evidence": "Desktop chat approval: Pause publishing and authorize Codex to edit React (Recommended).",
+    "instruction": "Implement saved PostgreSQL model deletion end to end and pause the Devstream report publishing handoff.",
+    "codex_frontend_implementation_authorized": true
+  },
+  "relationship_overhaul_authorization_checkpoint": {
     "approved_by": "User",
     "approved_at": "2026-12-06",
     "evidence": "Direct user authorization in desktop chat: 'Take full ownership of the Devstream relationship overhaul, including the frontend, backend, API contracts, and tests... You have my authorization to change Codex's backend implementation wherever necessary.'",
@@ -616,7 +631,7 @@
     "scope": "Codex may redesign the AI Chat window hierarchy, header, conversation, composer, results panel and responsive styling while retaining implemented BI and dashboard behavior.",
     "codex_frontend_implementation_authorized": true
   },
-  "diff_baseline": "3606eed51adfb5d7abeba23fc79fb2070678ada8",
+  "diff_baseline": "c3d630551ad2f75e7b69f5d4b4220a8c951f7bc6",
   "authority_kind": "user_implementation",
   "ai_chat_improvement_authorization": {
     "approved_by": "User",
@@ -789,6 +804,10 @@
     "acceptance": "Accepted by the user in chat on 2026-11-22."
   },
   "allowed_paths": [
+    "backend/repositories/source_workspace_repository.py",
+    "backend/routes/sql_fetch.py",
+    "frontend/frontend/src/features/database/DatabaseConnectForm*",
+    "project_docs/active/future/devstream_report_publishing_handoff.md",
     "backend/app.py",
     "backend/analytics/query.py",
     "backend/devstream_reports.py",
@@ -916,5 +935,5 @@
     "project_docs/archive/datastream_hub_platform_entry_accepted_2026_11_25.md"
   ],
   "accepted_change_snapshot": "project_docs/active/status/accepted_change_snapshot.json",
-  "codex_frontend_edits_allowed": false
+  "codex_frontend_edits_allowed": true
 }

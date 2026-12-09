@@ -1,5 +1,7 @@
 Goal: Let a Devstream publisher review and release an Excel workbook or an RDL definition from Data Hub or the selected Analytics result, then open the confirmed report in the private Publishing Portal.
 
+Paused by the user. Reactivate the publishing gate before assigning this handoff.
+
 ## User Value
 
 A publisher can choose the data and format, review exactly what the reader will receive, and get links to the report and the released version.

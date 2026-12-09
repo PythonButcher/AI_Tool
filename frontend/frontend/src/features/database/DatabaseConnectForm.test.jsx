@@ -1,10 +1,10 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import axios from 'axios';
 import DatabaseConnectForm from './DatabaseConnectForm';
 
-jest.mock('axios', () => ({ get: jest.fn(), post: jest.fn() }));
+jest.mock('axios', () => ({ get: jest.fn(), post: jest.fn(), delete: jest.fn() }));
 
 const base = 'http://localhost:5000/api/postgres';
 const orders = { schema: 'sales', table: 'orders' };
@@ -93,4 +93,42 @@ test('can still load a single table preview without saving a workspace', async (
     'http://localhost:5000/api/db/connect',
     'http://localhost:5000/api/preview',
   ]);
+});
+
+test('cancels, retries and deletes only the selected saved model with a duplicate name', async () => {
+  axios.get.mockResolvedValue({ data: { workspaces: [
+    { workspace_id: 'ws_original', name: 'Sales model', source_count: 2, updated_at: '2026-12-08T12:00:00Z' },
+    { workspace_id: 'ws_copy', name: 'Sales model', source_count: 2, updated_at: '2026-12-08T13:00:00Z' },
+  ] } });
+  axios.delete.mockRejectedValueOnce({ response: { data: { error: { message: 'Storage is unavailable.' } } } });
+  let completeDeletion;
+  axios.delete.mockImplementationOnce(() => new Promise(resolve => { completeDeletion = resolve; }));
+  axios.post.mockResolvedValueOnce({ data: response });
+  const activate = jest.fn();
+  render(<DatabaseConnectForm handleDatabaseData={activate} />);
+
+  const [, copy] = await screen.findAllByRole('listitem');
+  const deleteCopy = within(copy).getByRole('button', { name: /^Delete Sales model/ });
+  fireEvent.click(deleteCopy);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+  expect(axios.delete).not.toHaveBeenCalled();
+
+  fireEvent.click(deleteCopy);
+  const dialog = within(screen.getByRole('dialog'));
+  fireEvent.click(dialog.getByRole('button', { name: 'Delete model' }));
+  expect(await dialog.findByRole('alert')).toHaveTextContent('Storage is unavailable.');
+  expect(copy).toBeInTheDocument();
+
+  fireEvent.click(dialog.getByRole('button', { name: 'Delete model' }));
+  expect(dialog.getByRole('button', { name: 'Deleting…' })).toBeDisabled();
+  expect(copy).toBeInTheDocument();
+  completeDeletion({ status: 204 });
+  await waitFor(() => expect(copy).not.toBeInTheDocument());
+  expect(axios.delete.mock.calls.map(([url]) => url)).toEqual([
+    `${base}/workspaces/ws_copy`, `${base}/workspaces/ws_copy`,
+  ]);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Sales model' }));
+  await waitFor(() => expect(activate).toHaveBeenCalledWith(response));
+  expect(axios.post).toHaveBeenCalledWith(`${base}/workspaces/ws_original/open`, undefined, expect.any(Object));
 });

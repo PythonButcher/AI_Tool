@@ -12,7 +12,7 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
-from backend.repositories.source_workspace_repository import get_source, get_workspace
+from backend.repositories.source_workspace_repository import delete_saved_postgres_model, get_source, get_workspace
 from backend.services.data_catalog_lineage import evaluate_dataset_readiness, is_blocked
 from backend.services.dataset_context import load_datahub_dataset, safe_json_records
 from backend.services.semantic_model import infer_semantic_model_from_dataframe
@@ -315,11 +315,20 @@ def import_workspace(payload):
     return _activate(registered, snapshots[0]["dataframe"], snapshots[0]["readiness"])
 
 
+def _saved_model_not_found():
+    return PostgresWorkspaceError("postgres_workspace_not_found", "Saved PostgreSQL workspace was not found.", 404)
+
+
+def delete_workspace(workspace_id: str) -> None:
+    if not delete_saved_postgres_model(workspace_id):
+        raise _saved_model_not_found()
+
+
 def open_workspace(workspace_id):
-    workspace = get_workspace(workspace_id)
+    workspace = get_workspace(workspace_id, saved_postgres_only=True)
     source = get_source(workspace["primary_source_id"]) if workspace else None
-    if source is None or workspace["workspace_kind"] != "postgres":
-        raise PostgresWorkspaceError("postgres_workspace_not_found", "Saved PostgreSQL workspace was not found.", 404)
+    if source is None:
+        raise _saved_model_not_found()
     try:
         bundle = load_datahub_dataset(source["source_id"])
     except (OSError, ValueError) as exc:

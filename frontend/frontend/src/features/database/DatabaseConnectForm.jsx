@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from '@mui/material';
 import axios from 'axios';
 import DatabasePreviewForm from './DatabasePreviewForm';
 import './DatabaseConnectForm.css';
@@ -8,6 +9,8 @@ const POSTGRES_URL = `${API_URL}/api/postgres`;
 const initialConnection = { host: '', port: '5432', user: '', password: '', dbname: '', sslmode: 'prefer' };
 const tableKey = ({ schema, table }) => JSON.stringify([schema, table]);
 const tableLabel = ({ schema, table }) => `${schema}.${table}`;
+const modelDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'medium' });
+const updatedLabel = model => modelDate.format(new Date(model.updated_at));
 const displayError = (error) => {
   const { error: failure, governance_readiness: readiness } = error.response?.data || {};
   const message = failure?.message || 'The PostgreSQL request failed. Try again.';
@@ -28,6 +31,7 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
   const [error, setError] = useState('');
   const [savedModels, setSavedModels] = useState(null);
   const [listError, setListError] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const request = useRef(null);
   const id = useId();
 
@@ -46,14 +50,14 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
     };
   }, []);
 
-  const perform = async (label, path, payload, receive) => {
+  const perform = async (label, send, receive) => {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(label);
     setError('');
     try {
-      const { data } = await axios.post(`${POSTGRES_URL}${path}`, payload, {
+      const { data } = await send({
         signal: controller.signal,
         timeout: 180000,
       });
@@ -66,6 +70,24 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
     }
   };
 
+  const post = (label, path, payload, receive) => perform(
+    label, options => axios.post(`${POSTGRES_URL}${path}`, payload, options), receive,
+  );
+
+  const dismissDelete = () => {
+    if (request.current) return;
+    setDeleteTarget(null);
+    setError('');
+  };
+
+  const confirmDelete = () => {
+    const { workspace_id: workspaceId } = deleteTarget;
+    perform('Deleting model…', options => axios.delete(`${POSTGRES_URL}/workspaces/${encodeURIComponent(workspaceId)}`, options), () => {
+      setSavedModels(models => models.filter(model => model.workspace_id !== workspaceId));
+      setDeleteTarget(null);
+    });
+  };
+
   const changeConnection = ({ target: { name: field, value } }) => {
     setConnection(previous => ({ ...previous, [field]: value }));
     if (field !== 'dbname') setDatabases(null);
@@ -73,7 +95,7 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
 
   const findDatabases = event => {
     event.preventDefault();
-    perform('Finding databases…', '/databases', connection, data => {
+    post('Finding databases…', '/databases', connection, data => {
       setDatabases(data.databases);
       if (!connection.dbname && data.databases.length === 1) {
         setConnection(previous => ({ ...previous, dbname: data.databases[0] }));
@@ -83,7 +105,7 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
 
   const browseTables = event => {
     event.preventDefault();
-    perform('Loading tables…', '/tables', connection, data => {
+    post('Loading tables…', '/tables', connection, data => {
       setCatalog(data);
       setName(`${data.database} model`.slice(0, 100));
       setSelections({});
@@ -124,7 +146,7 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
     event.preventDefault();
     if (!canSave) return;
     const { schema, table } = selections[primaryKey];
-    perform('Saving snapshots…', '/workspaces', {
+    post('Saving snapshots…', '/workspaces', {
       connection,
       name: name.trim(),
       tables: selectedTables,
@@ -152,8 +174,8 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
   ) : (
     <div className="db-connect-content">
       {previewToggle}
-      {error && <p className="db-form__error" role="alert">{error}</p>}
-      {busy && <p className="db-form__status" role="status">{busy}</p>}
+      {error && !deleteTarget && <p className="db-form__error" role="alert">{error}</p>}
+      {busy && !deleteTarget && <p className="db-form__status" role="status">{busy}</p>}
       {!catalog ? (
         <>
           <section className="db-saved-models" aria-labelledby={`${id}-saved`}>
@@ -163,17 +185,43 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
                 <ul>
                   {savedModels.map(model => (
                     <li key={model.workspace_id}>
-                      <button type="button" className="db-form__secondary" disabled={Boolean(busy)}
-                        onClick={() => perform('Opening model…', `/workspaces/${encodeURIComponent(model.workspace_id)}/open`, undefined, openModel)}>
-                        {model.name}
+                      <div className="db-saved-models__details">
+                        <button type="button" className="db-form__secondary" disabled={Boolean(busy)}
+                          onClick={() => post('Opening model…', `/workspaces/${encodeURIComponent(model.workspace_id)}/open`, undefined, openModel)}>
+                          {model.name}
+                        </button>
+                        <small>
+                          {model.source_count} {model.source_count === 1 ? 'source' : 'sources'}
+                          {model.updated_at && <> · <time dateTime={model.updated_at}>{updatedLabel(model)}</time></>}
+                        </small>
+                      </div>
+                      <button type="button" className="db-form__secondary db-saved-models__delete" disabled={Boolean(busy)}
+                        aria-label={`Delete ${model.name}${model.updated_at ? `, updated ${updatedLabel(model)}` : ''}`}
+                        onClick={() => { setError(''); setDeleteTarget(model); }}>
+                        Delete
                       </button>
-                      <span>{model.source_count} {model.source_count === 1 ? 'source' : 'sources'}</span>
                     </li>
                   ))}
                 </ul>
               ) : <p>Saved models will appear here.</p>
             )}
           </section>
+          <Dialog open={Boolean(deleteTarget)} onClose={dismissDelete}
+            aria-labelledby={`${id}-delete-title`} aria-describedby={`${id}-delete-description`}>
+            <DialogTitle id={`${id}-delete-title`}>Delete saved PostgreSQL model?</DialogTitle>
+            <DialogContent>
+              <DialogContentText id={`${id}-delete-description`}>
+                This removes {deleteTarget?.name}{deleteTarget?.updated_at && ` (updated ${updatedLabel(deleteTarget)})`} from the saved models list. Its data and saved Data Hub datasets are kept.
+              </DialogContentText>
+              {error && deleteTarget && <p className="db-form__error" role="alert">{error}</p>}
+            </DialogContent>
+            <DialogActions>
+              <Button autoFocus onClick={dismissDelete} disabled={Boolean(busy)}>Cancel</Button>
+              <Button color="error" variant="contained" onClick={confirmDelete} disabled={Boolean(busy)}>
+                {busy ? 'Deleting…' : 'Delete model'}
+              </Button>
+            </DialogActions>
+          </Dialog>
           <form onSubmit={findDatabases} aria-label="PostgreSQL connection">
             <fieldset className="db-form__fields" disabled={Boolean(busy)}>
               <legend>Connect to PostgreSQL</legend>

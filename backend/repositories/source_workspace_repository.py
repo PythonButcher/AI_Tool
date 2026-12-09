@@ -7,6 +7,7 @@ Decision Chat consumers continue resolving the same dataset identity.
 
 from __future__ import annotations
 
+from contextlib import closing
 import json
 import sqlite3
 from typing import Any, Dict, Iterable, Optional
@@ -223,7 +224,7 @@ def list_sql_workspaces() -> list[Dict[str, Any]]:
                    COUNT(m.source_id) AS source_count
             FROM data_workspaces w
             JOIN workspace_sources m ON m.workspace_id = w.workspace_id
-            WHERE w.workspace_kind = 'postgres'
+            WHERE w.workspace_kind = 'postgres' AND w.postgres_model_deleted = 0
             GROUP BY w.workspace_id
             ORDER BY w.updated_at DESC, w.workspace_id
             """
@@ -231,6 +232,18 @@ def list_sql_workspaces() -> list[Dict[str, Any]]:
         return [dict(row) for row in rows]
     finally:
         conn.close()
+
+
+def delete_saved_postgres_model(workspace_id: str) -> bool:
+    """Delete the saved entry while retaining the working workspace and its data."""
+    with closing(get_db_connection()) as conn, conn:
+        return bool(conn.execute(
+            """
+            UPDATE data_workspaces SET postgres_model_deleted = 1
+            WHERE workspace_id = ? AND workspace_kind = 'postgres'
+            """,
+            (workspace_id,),
+        ).rowcount)
 
 
 def list_sources() -> list[Dict[str, Any]]:
@@ -698,7 +711,7 @@ def get_source_private_locator(source_id: str, *, connection=None) -> Optional[D
             conn.close()
 
 
-def get_workspace(workspace_id: str, *, connection=None) -> Optional[Dict[str, Any]]:
+def get_workspace(workspace_id: str, *, connection=None, saved_postgres_only: bool = False) -> Optional[Dict[str, Any]]:
     """Retrieve one workspace with membership isolated by workspace ID."""
     owns_connection = connection is None
     conn = connection or get_db_connection()
@@ -708,6 +721,8 @@ def get_workspace(workspace_id: str, *, connection=None) -> Optional[Dict[str, A
             (workspace_id,),
         ).fetchone()
         if row is None:
+            return None
+        if saved_postgres_only and (row['workspace_kind'] != 'postgres' or row['postgres_model_deleted']):
             return None
         memberships = conn.execute(
             """

@@ -65,12 +65,16 @@ def _ensure_schema(conn):
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             workspace_kind TEXT NOT NULL DEFAULT 'general',
+            postgres_model_deleted INTEGER NOT NULL DEFAULT 0,
             FOREIGN KEY (primary_source_id) REFERENCES datahub_datasets(id) ON DELETE SET NULL
         )
         '''
     )
-    if 'workspace_kind' not in {row[1] for row in conn.execute('PRAGMA table_info(data_workspaces)')}:
+    workspace_columns = {row[1] for row in conn.execute('PRAGMA table_info(data_workspaces)')}
+    if 'workspace_kind' not in workspace_columns:
         conn.execute("ALTER TABLE data_workspaces ADD COLUMN workspace_kind TEXT NOT NULL DEFAULT 'general'")
+    if 'postgres_model_deleted' not in workspace_columns:
+        conn.execute('ALTER TABLE data_workspaces ADD COLUMN postgres_model_deleted INTEGER NOT NULL DEFAULT 0')
     conn.execute(
         '''
         CREATE TABLE IF NOT EXISTS workspace_sources (

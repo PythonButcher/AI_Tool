@@ -1,22 +1,26 @@
 # Project Execution Status
 
-## Current Gate: Publish Devstream reports to the Portal
+## Current Gate: Delete saved PostgreSQL models
 
-- **Current Gate**: Publish Devstream reports to the Portal
-- **Roadmap Phase**: Phase 2
-- **Phase State**: `IN PROGRESS`
-- **What This State Means**: Connect approved saved datasets and selected Analytics results to the private Portal.
-- **Current Milestone**: Step 1: Connect the Devstream publisher workflow
+- **Current Gate**: Delete saved PostgreSQL models
+- **Roadmap Phase**: Phase 15
+- **Phase State**: `AWAITING USER ACCEPTANCE`
+- **What This State Means**: The saved-model Delete action is ready for the user's browser decision.
+- **Current Milestone**: Saved PostgreSQL model deletion
 - **Automatic Continuation**: `WAIT_FOR_USER`
-- **Current Owner**: Gemini
-- **Backend Readiness**: `backend_contract_ready`
+- **Current Owner**: User
+- **Backend Readiness**: `complete`
 - **Frontend Readiness**: `backend_contract_ready`
-- **Required Action**: Run the active frontend handoff in the designated Gemini desktop conversation and return the evidence to Codex.
+- **Required Action**: User browser acceptance in chat.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
-- **Roadmap**: `project_docs/active/future/codex/publishing_portal_reports_rebuild.md`
-- **Active Handoff**: `project_docs/active/ai_hand_off/devstream_report_publishing.md`
-- **Latest Verification**: 37 focused producer, Portal and launcher tests passed. The producer integration uses real HTTP, recovers a lost release receipt, and confirms stable and pinned reads and exact downloads for the separate reader after Devstream stops.
+- **Roadmap**: `project_docs/active/contracts/postgres_workspace.md`
+- **Active Handoff**: None
+- **Latest Verification**: 24 backend tests with disposable PostgreSQL 17, four React tests, 31 hook tests, SQLite migration verification, Python compilation and the Devstream build passed. The full repository harness flagged unrelated edits in `MenuBar.css` and `ModernActionIcons.jsx`.
+
+## Paused Devstream Report Publishing
+
+Publishing Portal Phase 2 was paused at Step 1, connecting the Devstream publisher workflow. The [paused Gemini handoff](../future/devstream_report_publishing_handoff.md) retains the assignment and the [roadmap](../future/codex/publishing_portal_reports_rebuild.md) retains the broader scope. The producer, Portal and launcher passed 37 focused tests.
 
 ## Publishing Portal Engineering Verification
 
@@ -68,7 +72,7 @@ The user reported that the CSV analysis using Sum of sales worked in the browser
 
 Gemini's [field-assignment redesign return](../../archive/analytics_field_assignment_redesign_return_2026_11_27.md) remains available for browser review.
 
-## Pending PostgreSQL Workspace Acceptance
+## Pending PostgreSQL Import and Reopen Acceptance
 
 PostgreSQL imports and saved-model reopening are available from Devstream's Connect database workflow. [The PostgreSQL contract](../contracts/postgres_workspace.md) describes discovery, snapshots, and saved models. Local branch integration passed 53 focused backend tests with a disposable PostgreSQL 17 instance, 82 focused frontend tests, and the production build with warnings. The user owns browser acceptance.
 
@@ -84,4 +88,4 @@ The [ML Studio contract](../contracts/ml_studio.md) retains capability limitatio
 
 ## Completion Rule
 
-The user owns final browser decisions in chat. Publishing Portal Phase 2 remains open for the broader private publishing and reader scope.
+The user owns final browser decisions in chat.

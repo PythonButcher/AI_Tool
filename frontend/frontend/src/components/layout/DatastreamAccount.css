@@ -6,11 +6,11 @@
 .datastream-account summary {
   display: inline-flex;
   align-items: center;
-  gap: .5rem;
+  gap: .45rem;
   min-height: 34px;
-  padding: 3px 10px 3px 4px;
+  padding: 0 9px 0 6px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 7px;
   background: transparent;
   color: var(--text-primary);
   font: inherit;
@@ -19,49 +19,43 @@
   cursor: pointer;
   white-space: nowrap;
   list-style: none;
-  transition: background-color .16s ease, color .16s ease;
+  transition: background-color .15s ease, color .15s ease;
 }
 
 .datastream-account summary:hover,
 .datastream-account[open] > summary {
-  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  background: var(--hub-surface-hover, var(--bg-secondary));
 }
 
 .datastream-account__avatar {
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #0d9488, #0284c7);
-  color: #ffffff;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--accent-teal-soft);
+  color: var(--accent-teal);
   font-size: .72rem;
   font-weight: 700;
   letter-spacing: .01em;
   flex-shrink: 0;
-  box-shadow: 0 2px 6px rgba(2, 132, 199, 0.28);
 }
 
 .datastream-account__avatar.is-publisher {
-  background: linear-gradient(135deg, var(--accent-blue), #6366f1);
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--accent-blue) 32%, transparent);
+  background: var(--hub-accent-soft, var(--accent-blue-soft));
+  color: var(--hub-accent, var(--accent-blue));
 }
 
 .datastream-account__avatar.is-guest {
-  background: color-mix(in srgb, var(--accent-blue) 14%, transparent);
-  color: var(--accent-blue);
-  box-shadow: none;
-}
-
-.datastream-account__identity {
-  line-height: 1;
+  background: var(--bg-secondary-soft);
+  color: var(--text-secondary);
 }
 
 .datastream-account__chevron {
   color: var(--text-secondary);
-  opacity: .75;
+  opacity: .72;
   flex-shrink: 0;
-  transition: transform .16s ease;
+  transition: transform .15s ease;
 }
 
 .datastream-account[open] .datastream-account__chevron {
