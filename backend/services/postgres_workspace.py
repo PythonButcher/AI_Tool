@@ -15,6 +15,7 @@ from psycopg.rows import dict_row
 from backend.repositories.source_workspace_repository import delete_saved_postgres_model, get_source, get_workspace
 from backend.services.data_catalog_lineage import evaluate_dataset_readiness, is_blocked
 from backend.services.dataset_context import load_datahub_dataset, safe_json_records
+from backend.services.semantic_grain import infer_primary_source
 from backend.services.semantic_model import infer_semantic_model_from_dataframe
 from backend.services.workspace_context import build_analysis_context, register_managed_postgres_workspace
 from backend.utils.global_state import set_governance_state, set_semantic_model, set_uploaded_df
@@ -140,9 +141,9 @@ def discover_tables(settings):
                   "cells": MAX_CELLS, "bytes": MAX_BYTES}}
 
 
-def _projected_foreign_keys(connection, projections):
-    """Read ordered foreign key pairs for the tables in this saved snapshot."""
-    selected_tables = sql.SQL(", ").join(sql.SQL("(%s, %s)") for _ in projections)
+def _selected_foreign_keys(connection, tables):
+    """Read ordered foreign key pairs between the selected tables."""
+    selected_tables = sql.SQL(", ").join(sql.SQL("(%s, %s)") for _ in tables)
     rows = connection.execute(sql.SQL(
         """SELECT fk.conname AS name, ln.nspname AS left_schema, lt.relname AS left_table,
                   rn.nspname AS right_schema, rt.relname AS right_table,
@@ -160,14 +161,12 @@ def _projected_foreign_keys(connection, projections):
            WHERE fk.contype = 'f' AND fk.conparentid = 0 AND (ln.nspname, lt.relname) IN ({})
            GROUP BY fk.oid, fk.conname, ln.nspname, lt.relname, rn.nspname, rt.relname
            ORDER BY ln.nspname, lt.relname, fk.conname"""
-    ).format(selected_tables), [name for table in projections for name in table]).fetchall()
-    foreign_keys = {table: [] for table in projections}
+    ).format(selected_tables), [name for table in tables for name in table]).fetchall()
+    foreign_keys = {table: [] for table in tables}
     for row in rows:
         left = row["left_schema"], row["left_table"]
         right = row["right_schema"], row["right_table"]
-        if left == right or right not in projections:
-            continue
-        if not set(row["left_fields"]) <= projections[left] or not set(row["right_fields"]) <= projections[right]:
+        if left == right or right not in foreign_keys:
             continue
         foreign_keys[left].append({
             "constraint_name": row["name"],
@@ -211,10 +210,15 @@ def _parse_selection(payload):
         ):
             raise _invalid(f"Choose between 1 and {MAX_COLUMNS} distinct columns or use all columns.")
         selected[key] = columns
-    primary = _table_key(payload.get("primary"))
-    if primary not in selected:
-        raise _invalid("Choose the primary table from the selected tables.")
-    return name.strip(), {primary: selected.pop(primary), **selected}
+    primary_override = None
+    if "primary" in payload:
+        primary = _table_key(payload["primary"])
+        if primary not in selected:
+            raise _invalid("Choose the primary table from the selected tables.")
+        # The existing picker echoes the first selection even in automatic mode.
+        if primary != next(iter(selected)):
+            primary_override = primary
+    return name.strip(), selected, primary_override
 
 
 def _normalize_value(value):
@@ -285,8 +289,20 @@ def _snapshot(connection, table, columns, remaining_rows, remaining_bytes):
             "semantic_model": infer_semantic_model_from_dataframe(frame, dataset_name=table[1], source="postgres_snapshot")}
 
 
+def _infer_primary_table(snapshots, foreign_keys):
+    # Qualified table pairs can contain dots in either identifier.
+    table_ids = {snapshot["table_key"]: json.dumps(snapshot["table_key"]) for snapshot in snapshots}
+    lookups = [
+        {"left_source_id": table_ids[table], "right_source_id": table_ids[key["referenced_table"]],
+         "cardinality": "many_to_one"}
+        for table, keys in foreign_keys.items() for key in keys
+    ]
+    row_counts = {table_ids[snapshot["table_key"]]: len(snapshot["dataframe"]) for snapshot in snapshots}
+    return tuple(json.loads(infer_primary_source(row_counts, lookups)))
+
+
 def import_workspace(payload):
-    name, selections = _parse_selection(payload)
+    name, selections, primary_override = _parse_selection(payload)
     config = _connection_config(payload.get("connection"))
     remaining_rows, remaining_cells, remaining_bytes = MAX_ROWS, MAX_CELLS, MAX_BYTES
     snapshots = []
@@ -308,11 +324,20 @@ def import_workspace(payload):
             remaining_rows -= count
             remaining_cells -= count * len(columns)
             remaining_bytes -= len(snapshot["file_bytes"])
-        foreign_keys = _projected_foreign_keys(connection, projections) if len(projections) > 1 else {}
+        foreign_keys = _selected_foreign_keys(connection, selections) if len(projections) > 1 else {}
         for snapshot in snapshots:
-            snapshot["foreign_keys"] = foreign_keys.get(snapshot["table_key"], [])
-    registered = register_managed_postgres_workspace(name=name, snapshots=snapshots)
-    return _activate(registered, snapshots[0]["dataframe"], snapshots[0]["readiness"])
+            table = snapshot["table_key"]
+            snapshot["foreign_keys"] = [
+                key for key in foreign_keys.get(table, [])
+                if all(pair["left_field"] in projections[table]
+                       and pair["right_field"] in projections[key["referenced_table"]]
+                       for pair in key["field_pairs"])
+            ]
+    primary_table = primary_override or _infer_primary_table(snapshots, foreign_keys)
+    primary = next(snapshot for snapshot in snapshots if snapshot["table_key"] == primary_table)
+    ordered = [primary, *(snapshot for snapshot in snapshots if snapshot is not primary)]
+    registered = register_managed_postgres_workspace(name=name, snapshots=ordered)
+    return _activate(registered, primary["dataframe"], primary["readiness"])
 
 
 def _saved_model_not_found():

@@ -264,13 +264,46 @@ class PostgresWorkspaceIntegrationTests(unittest.TestCase):
     def test_court_workflow_matches_postgres_with_status_as_primary(self):
         self._assert_court_workflow('case_status')
 
+    def test_court_import_infers_cases_even_when_the_picker_prefills_status(self):
+        cases = {'schema': 'public', 'table': 'cases'}
+        status = {'schema': 'public', 'table': 'case_status'}
+        imported = self.request('POST', '/api/postgres/workspaces', 201, json={
+            'connection': self.settings, 'name': 'Court cases', 'tables': [status, cases], 'primary': status,
+        })
+
+        workspace_id = imported['workspace']['workspace_id']
+        reopened = self.request('POST', f'/api/postgres/workspaces/{workspace_id}/open')
+        for model in (imported, reopened):
+            self.assertEqual(model['source']['name'], 'public.cases')
+            self.assertEqual(model['workspace']['primary_source_id'], model['source']['source_id'])
+            self.assertEqual(model['analysis_context']['primary_source_id'], model['source']['source_id'])
+            self.assertEqual(
+                [(member['alias'], member['role']) for member in model['workspace']['sources']],
+                [('cases', 'primary'), ('case_status', 'lookup')],
+            )
+            self.assertEqual(len(model['full_data']), 2485)
+
+    def test_automatic_primary_uses_lookup_paths_before_row_count_or_selection_order(self):
+        cases = {'schema': 'public', 'table': 'cases', 'columns': ['case_id']}
+        payments = {'schema': 'public', 'table': 'payments', 'columns': ['payment_id', 'payment_amount']}
+        for tables in ([cases, payments], [payments, cases]):
+            with self.subTest(tables=tables):
+                imported = self.request('POST', '/api/postgres/workspaces', 201, json={
+                    'connection': self.settings, 'name': 'Payment activity', 'tables': tables,
+                })
+                self.assertEqual(imported['source']['name'], 'public.payments')
+                self.assertEqual(len(imported['full_data']), 6)
+                workspace_id = imported['workspace']['workspace_id']
+                self.assertEqual(self.request('POST', f'/api/data-workspaces/{workspace_id}/relationship-candidates')['candidates'], [])
+
     def _assert_court_workflow(self, primary_table):
         payments, cases, status = [
             {'schema': 'public', 'table': name} for name in ('payments', 'cases', 'case_status')
         ]
+        tables = [payments, status, cases] if primary_table == 'case_status' else [status, payments, cases]
         imported = self.request('POST', '/api/postgres/workspaces', 201, json={
             'connection': self.settings, 'name': 'court_cms',
-            'tables': [status, payments, cases], 'primary': {'schema': 'public', 'table': primary_table},
+            'tables': tables, 'primary': {'schema': 'public', 'table': primary_table},
         })
         sources = {item['name']: item['source_id'] for item in imported['sources']}
         payment_id, case_id, status_id = [sources[f'public.{item["table"]}'] for item in (payments, cases, status)]
