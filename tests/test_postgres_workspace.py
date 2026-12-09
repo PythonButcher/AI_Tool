@@ -234,12 +234,18 @@ class PostgresWorkspaceIntegrationTests(unittest.TestCase):
                              'A managed PostgreSQL source cannot be overwritten through path registration.')
 
     def test_court_relationship_workflow_matches_postgres_after_reopen(self):
+        self._assert_court_workflow('payments')
+
+    def test_court_workflow_matches_postgres_with_status_as_primary(self):
+        self._assert_court_workflow('case_status')
+
+    def _assert_court_workflow(self, primary_table):
         payments, cases, status = [
             {'schema': 'public', 'table': name} for name in ('payments', 'cases', 'case_status')
         ]
         imported = self.request('POST', '/api/postgres/workspaces', 201, json={
             'connection': self.settings, 'name': 'court_cms',
-            'tables': [status, payments, cases], 'primary': payments,
+            'tables': [status, payments, cases], 'primary': {'schema': 'public', 'table': primary_table},
         })
         sources = {item['name']: item['source_id'] for item in imported['sources']}
         payment_id, case_id, status_id = [sources[f'public.{item["table"]}'] for item in (payments, cases, status)]
@@ -312,8 +318,16 @@ class PostgresWorkspaceIntegrationTests(unittest.TestCase):
 
             self.client = app_client(self.app_storage)
             reopened = self.request('POST', f'/api/postgres/workspaces/{workspace_id}/open')
-            self.assertEqual(reopened['workspace']['primary_source_id'], payment_id)
-            self.assertEqual(self.request('POST', f'{base}/relationship-candidates')['candidates'], candidates)
+            primary_id = sources[f'public.{primary_table}']
+            self.assertEqual(reopened['workspace']['primary_source_id'], primary_id)
+            refreshed = self.request('POST', f'{base}/relationship-candidates')['candidates']
+            saved_ids = {payment_id: payment_link['relationship_id'], case_id: status_link_id}
+            # The proposal stays stable while its saved identity follows activation,
+            # including the relationship saved with reversed endpoints.
+            self.assertEqual(refreshed, [
+                {**item, 'existing_relationship_id': saved_ids[item['left_source_id']]}
+                for item in candidates
+            ])
 
             answer_turn = self.request('POST', '/api/decision/chat/turns', json={
                 'workspace_id': workspace_id, 'model_mode': 'auto',
@@ -344,7 +358,10 @@ class PostgresWorkspaceIntegrationTests(unittest.TestCase):
             self.assertEqual(dict(zip(chart_data['labels'], chart_data['datasets'][0]['data'])), expected_chart)
             self.assertEqual(chart['fieldsUsed']['category'], 'case_status.status_name')
             lineage = turn['analysis_lineage']
-            self.assertEqual([row['source_id'] for row in lineage['sources']], [payment_id, status_id, case_id])
+            self.assertEqual(lineage['primary_source_id'], primary_id)
+            self.assertEqual(lineage['primary_grain']['source_id'], payment_id)
+            expected_order = [primary_id] + [i for i in (status_id, payment_id, case_id) if i != primary_id]
+            self.assertEqual([row['source_id'] for row in lineage['sources']], expected_order)
             self.assertEqual([row['relationship_id'] for row in lineage['relationships']],
                              [payment_link['relationship_id'], status_link_id])
             self.assertTrue(all(row['execution_mode'] == 'semantic' for row in lineage['relationships']))

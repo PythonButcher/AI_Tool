@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+import pandas as pd
 from flask import Flask
 
 from backend.db import backend_db
@@ -20,10 +21,11 @@ from backend.services import workspace_context
 from backend.services.relationship_execution import (
     RelationshipExecutionError,
     _validate_graph,
+    describe_active_model,
     execute_analysis_context,
     resolve_active_model_analysis_context,
 )
-from backend.services.metric_resolver import MetricResolver
+from backend.services.metric_resolver import MetricResolutionError, MetricResolver
 
 
 class RelationshipExecutionTests(unittest.TestCase):
@@ -257,7 +259,7 @@ class RelationshipExecutionTests(unittest.TestCase):
         self.assertEqual(bundle["dataframe"]["source_3.name"].dropna().tolist(), ["Correct"])
         self.assertEqual(bundle["dataframe"]["payments.amount"].tolist(), [10, 20])
 
-    def test_semantic_one_to_one_preserves_primary_and_reverse_fanout_refuses_activation(self):
+    def test_semantic_one_to_one_preserves_primary_until_a_fact_source_is_connected(self):
         workspace_id, (primary, lookup, child) = self._workspace([
             ("cases.csv", b"id,description\nA,Case A\nB,Case B\n"),
             ("metadata.csv", b"id,detail\nA,Info A\nC,Info C\n"),
@@ -274,11 +276,82 @@ class RelationshipExecutionTests(unittest.TestCase):
             "field_pairs": [{"left_field": "id", "right_field": "id"}],
             "cardinality": "one_to_many", "is_confirmed": True, "is_active": True,
         })
-        self.assertEqual(response.status_code, 422, response.get_json())
-        self.assertIn("semantic_reverse_traversal_unsupported", {
-            item["code"] for item in response.get_json()["error"]["diagnostics"]
+        self.assertEqual(response.status_code, 201, response.get_json())
+        bundle = execute_analysis_context(resolve_active_model_analysis_context(workspace_id))
+        lineage = bundle["analysis_lineage"]
+        self.assertEqual(lineage["primary_source_id"], primary)
+        self.assertEqual(lineage["primary_grain"]["source_id"], child)
+        self.assertIn(primary, lineage["lookup_measure_grains"])
+        self.assertEqual(bundle["dataframe"]["cases.id"].tolist(), ["A", "A"])
+
+    def test_lookup_totals_count_each_customer_once_across_groups(self):
+        workspace_id, (customers, orders) = self._workspace([
+            ("customers.csv", b"id,revenue\nA,100\nB,100\nC,700\n"),
+            ("orders.csv", b"customer_id,region\nA,East\nA,East\nA,West\nB,West\nX,East\n"),
+        ])
+        url = f"/api/data-workspaces/{workspace_id}/relationship-candidates"
+        candidate, = self.client.post(url).get_json()["candidates"]
+        self.assertEqual(candidate["left_source_id"], orders)
+        self.assertEqual(candidate["activation_check"]["validation_state"], "valid")
+        edge = self._activate(
+            workspace_id, customers, orders, execution_mode="semantic", join_behavior=None,
+            cardinality="one_to_many", field_pairs=[{"left_field": "id", "right_field": "customer_id"}],
+        )
+        saved, = self.client.post(url).get_json()["candidates"]
+        self.assertEqual(saved["existing_relationship_id"], edge["relationship_id"])
+        self.assertEqual(saved["activation_check"]["blocking_codes"], [])
+        bundle = execute_analysis_context(resolve_active_model_analysis_context(workspace_id))
+        model = bundle["semantic_model"]
+        metric = next(item for item in model["metrics"] if item["field"] == "customers.revenue")
+        result = MetricResolver.resolve(
+            metric_id=metric["id"], dataset=bundle["dataframe"].to_dict(orient="records"),
+            semantic_model=model, group_by=["source_2.region"],
+        )
+        self.assertEqual(result["dataset"]["row_count"], 5)
+        self.assertEqual(result["summary"]["row_count"], 2)
+        self.assertEqual(result["summary"]["value"], 200)
+        self.assertEqual({r["group"]["source_2.region"]: r["value"] for r in result["rows"]},
+                         {"East": 100, "West": 200})
+
+    def test_formula_uses_complete_composite_keys_even_with_a_group_limit(self):
+        frame = pd.DataFrame({
+            "tenant": ["A", "A", "B", None], "id": [1, 1, 1, 1],
+            "region": ["East", "West", "West", "East"], "amount": [10, 10, 20, 90],
         })
-        self.assertEqual(resolve_active_model_analysis_context(workspace_id), context)
+        metric = {
+            "expression": {"type": "derived_formula", "formula": "[amount] * 2"},
+            "aggregation_grain": {"policy": "distinct_lookup_rows", "key_fields": ["tenant", "id"]},
+        }
+        result = MetricResolver._execute_metric(frame, metric, [{"field": "region"}], 1, None)
+        self.assertEqual(result["summary"]["value"], 60)
+        self.assertEqual(result["summary"]["row_count"], 2)
+        self.assertEqual(len(result["rows"]), 1)
+        with self.assertRaises(MetricResolutionError) as missing:
+            MetricResolver._execute_metric(frame.drop(columns="tenant"), metric, [], None, None)
+        self.assertEqual(missing.exception.code, "lookup_grain_missing")
+
+    def test_shared_dimension_reports_exclusion_and_refuses_explicit_fact_fanout(self):
+        workspace_id, ids = self._workspace([
+            ("customers.csv", b"id,name\nA,Alice\nB,Bob\n"),
+            ("orders.csv", b"id,revenue\nA,10\nA,20\n"),
+            ("budget.csv", b"id,cost\nA,11\nA,12\nA,13\n"),
+        ])
+        edges = [self._activate(workspace_id, ids[0], fact, execution_mode="semantic",
+                                join_behavior=None, cardinality="one_to_many") for fact in ids[1:]]
+        summary = describe_active_model(workspace_id)
+        self.assertEqual(summary["status"], "partial")
+        # The fixture attaches both facts at the same timestamp. Persisted
+        # membership order breaks that tie by source ID, independently of upload order.
+        _, chosen, excluded = [item["source_id"] for item in get_workspace(workspace_id)["sources"]]
+        self.assertEqual(summary["grain_source_id"], chosen)
+        bundle = execute_analysis_context(resolve_active_model_analysis_context(workspace_id))
+        self.assertEqual(bundle["analysis_lineage"]["primary_grain"]["source_id"], chosen)
+        self.assertEqual(len(bundle["dataframe"]), {ids[1]: 2, ids[2]: 3}[chosen])
+        self.assertEqual(bundle["analysis_lineage"]["excluded_sources"], summary["excluded_sources"])
+        self.assertEqual(summary["excluded_sources"][0]["source_id"], excluded)
+        with self.assertRaises(RelationshipExecutionError) as refused:
+            execute_analysis_context(self._context(workspace_id, ids, [e["relationship_id"] for e in edges]))
+        self.assertEqual(refused.exception.code, "semantic_reverse_traversal_unsupported")
 
     def test_stale_workspace_and_source_relationship_are_refused(self):
         workspace_id, source_ids = self._workspace([

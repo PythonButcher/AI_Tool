@@ -452,6 +452,18 @@ class MetricResolver:
         group_fields = [item["field"] for item in group_defs]
         group_count = 0
         execution_field = None
+        summary_frame = dataframe
+        lookup_key_fields = [] if expression_type == "count_rows" else MetricResolver._lookup_grain_fields(metric, dataframe)
+        if lookup_key_fields and expression_type in {"column_aggregation", "derived_formula"}:
+            # A measure owned by a lookup table repeats once per fact row in a
+            # joined result. Aggregate it over distinct lookup rows (per group)
+            # so a customer's credit limit is counted once, not once per order.
+            complete = dataframe[lookup_key_fields].notna().all(axis=1)
+            matched = dataframe.loc[complete]
+            # A lookup row may belong to multiple groups but contributes only
+            # once to the overall total, even when the displayed groups are limited.
+            summary_frame = matched.drop_duplicates(subset=lookup_key_fields)
+            dataframe = matched.drop_duplicates(subset=[*group_fields, *lookup_key_fields]) if group_fields else summary_frame
 
         if expression_type == "count_rows":
             summary_value = int(len(dataframe.index))
@@ -487,7 +499,7 @@ class MetricResolver:
                         code="metric_measure_not_numeric",
                     )
             execution_field = value_field
-            summary_value = MetricResolver._scalar_aggregate(dataframe, value_field, resolved_aggregation)
+            summary_value = MetricResolver._scalar_aggregate(summary_frame, value_field, resolved_aggregation)
             execution_aggregation = resolved_aggregation
             if group_fields:
                 result_frame = MetricResolver._build_grouped_aggregate_frame(
@@ -517,7 +529,7 @@ class MetricResolver:
                 raise MetricResolutionError(f"Formula references missing dataset fields: {', '.join(missing_columns)}.")
             execution_field = ", ".join(formula_columns)
             summary_value = MetricResolver._evaluate_formula_scalar(
-                dataframe=dataframe,
+                dataframe=summary_frame,
                 formula=formula,
                 columns=formula_columns,
                 aggregation=resolved_aggregation,
@@ -549,15 +561,33 @@ class MetricResolver:
             "rows": rows,
             "summary": {
                 "value": summary_value,
-                "row_count": int(len(dataframe.index)),
+                "row_count": int(len(summary_frame.index)),
                 "group_count": group_count,
             },
             "execution": {
                 "expression_type": expression_type,
                 "resolved_aggregation": execution_aggregation,
                 "resolved_field": execution_field,
+                **({"aggregation_grain": {
+                    "policy": "distinct_lookup_rows",
+                    "key_fields": lookup_key_fields,
+                }} if lookup_key_fields and expression_type != "count_rows" else {}),
             },
         }
+
+    @staticmethod
+    def _lookup_grain_fields(metric: Dict[str, Any], dataframe: pd.DataFrame) -> List[str]:
+        """Return the lookup row identity for a measure owned by a repeating lookup source."""
+        grain = metric.get("aggregation_grain")
+        if not isinstance(grain, dict) or grain.get("policy") != "distinct_lookup_rows":
+            return []
+        fields = [str(field) for field in grain.get("key_fields") or [] if field]
+        if not fields or any(field not in dataframe.columns for field in fields):
+            raise MetricResolutionError(
+                "The lookup identity is missing. Reload the complete relationship result.",
+                code="lookup_grain_missing",
+            )
+        return fields
 
     @staticmethod
     def _build_grouped_aggregate_frame(

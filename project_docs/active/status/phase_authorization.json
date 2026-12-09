@@ -141,6 +141,10 @@
     "evidence": "Direct user authorization in chat to update Antigravity-facing handoff and harness rules for more robust components and better frontend performance without affecting Codex workflows.",
     "instruction": "Update Antigravity handoff validation, template, and execution skills to remove artificial component/CSS/test bottlenecks and require live visual and environment awareness while preserving Codex governance."
   },
+  "relationship_engine_repair_authorization": {
+    "evidence": "Direct user request to repair the interrupted semantic modeling and relationship backend enhancements.",
+    "scope": "Relationship validation, grain selection, execution, metric aggregation, contract and regression tests. Portal ownership remains unchanged."
+  },
   "user_implementation_authorization": {
     "approved_by": "User",
     "approved_at": "2026-12-06",
@@ -876,6 +880,7 @@
     "backend/routes/source_relationships.py",
     "backend/services/source_relationships.py",
     "backend/services/relationship_execution.py",
+    "backend/services/semantic_grain.py",
     "backend/services/semantic_model.py",
     "backend/services/metric_resolver.py",
     "backend/decision_engine/chat_service.py",

@@ -32,6 +32,7 @@ from backend.repositories.source_relationship_repository import (
 )
 from backend.repositories.source_workspace_repository import get_source, get_source_private_locator, get_workspace
 from backend.services.dataset_context import load_datahub_dataset
+from backend.services.semantic_grain import derive_grain
 
 
 CARDINALITIES = {"one_to_one", "one_to_many", "many_to_one", "many_to_many"}
@@ -275,8 +276,16 @@ def _profile_keys(
         "right_without_match_rows": len(right_keys) - int(right_counts.reindex(list(overlap)).sum()),
         "left_unmatched_rate": round(float(len(left_key_set - right_key_set)) / max(len(left_key_set), 1), 6),
         "right_unmatched_rate": round(float(len(right_key_set - left_key_set)) / max(len(right_key_set), 1), 6),
+        "matched_distinct_keys": int(len(overlap)),
         "estimated_join_rows": estimated_rows,
-        "estimated_row_multiplication": round(float(estimated_rows) / max(left_rows, 1), 6),
+        # Order-independent fanout: a join can only exceed the larger input
+        # when both key sides repeat (a true many-to-many expansion). A valid
+        # lookup therefore never reports multiplication, whichever table is
+        # listed first. Legacy merges re-anchor this basis in the evaluator.
+        "estimated_row_multiplication": round(float(estimated_rows) / max(left_rows, right_rows, 1), 6),
+        "row_multiplication_basis": "larger_source",
+        "estimated_left_fanout": round(float(estimated_rows) / max(left_rows, 1), 6),
+        "estimated_right_fanout": round(float(estimated_rows) / max(right_rows, 1), 6),
     }
     if sample_issues:
         for side, complete, keys in (
@@ -293,6 +302,25 @@ def _profile_keys(
                     break
             profile[f"{side}_issue_sample"] = issues
     return profile
+
+
+def _normalized_key_overlap(
+    left: pd.DataFrame, right: pd.DataFrame, left_fields: list[str], right_fields: list[str]
+) -> int:
+    """Count distinct keys that match after trimming whitespace and ignoring case.
+
+    Exact matching remains the execution rule. This count only detects keys
+    that would match after a routine cleaning step, so the validator can name
+    the cause instead of reporting unexplained blank lookups.
+    """
+    def normalized(frame: pd.DataFrame, fields: list[str]) -> set:
+        keys = _non_null_keys(frame, fields)
+        return {
+            tuple(value.strip().casefold() if isinstance(value, str) else value for value in key)
+            for key in keys
+        }
+
+    return len(normalized(left, left_fields) & normalized(right, right_fields))
 
 
 def _declared_cardinality_matches(cardinality: str, profile: Dict[str, Any]) -> bool:
@@ -318,11 +346,10 @@ def semantic_many_side(cardinality: str) -> str | None:
     return {"many_to_one": "left", "one_to_many": "right"}.get(cardinality)
 
 
-def _active_edges(workspace_id: str, excluded_id: str) -> list[tuple[str, str]]:
-    """Return the active source graph without the relationship being validated."""
+def _active_relationships(workspace_id: str, excluded_id: str | None) -> list[Dict[str, Any]]:
+    """Return the active relationship graph without the relationship being validated."""
     return [
-        (item["left_source_id"], item["right_source_id"])
-        for item in list_persisted_relationships(workspace_id)
+        item for item in list_persisted_relationships(workspace_id)
         if item["is_active"] and item["relationship_id"] != excluded_id
     ]
 
@@ -346,12 +373,12 @@ def _has_path(edges: Iterable[tuple[str, str]], start: str, target: str) -> bool
     return False
 
 
-def _topology_diagnostics(relationship: Dict[str, Any]) -> list[Dict[str, Any]]:
+def _topology_diagnostics(
+    relationship: Dict[str, Any], active: list[Dict[str, Any]] | None = None
+) -> list[Dict[str, Any]]:
     """Explain whether activating this edge would create competing join paths."""
-    active = [
-        item for item in list_persisted_relationships(relationship["workspace_id"])
-        if item["is_active"] and item["relationship_id"] != relationship["relationship_id"]
-    ]
+    if active is None:
+        active = _active_relationships(relationship["workspace_id"], relationship.get("relationship_id"))
     endpoints = {relationship["left_source_id"], relationship["right_source_id"]}
     diagnostics = []
     if any(
@@ -384,8 +411,12 @@ def _topology_diagnostics(relationship: Dict[str, Any]) -> list[Dict[str, Any]]:
     ]
 
 
-def _load_validation_inputs(relationship: Dict[str, Any]):
-    """Load member identities and source frames using existing source resolution."""
+def _load_validation_inputs(relationship: Dict[str, Any], frame_cache: Dict[str, Any] | None = None):
+    """Load member identities and source frames using existing source resolution.
+
+    ``frame_cache`` lets callers that evaluate many proposals (candidate
+    profiling) read each snapshot once.
+    """
     workspace = get_workspace(relationship["workspace_id"])
     if workspace is None:
         raise SourceRelationshipError(
@@ -404,7 +435,12 @@ def _load_validation_inputs(relationship: Dict[str, Any]):
                 f"Source '{source_id}' is not a member of workspace '{relationship['workspace_id']}'.",
             )
         try:
-            frame = load_datahub_dataset(source_id)["dataframe"]
+            if frame_cache is not None and source_id in frame_cache:
+                frame = frame_cache[source_id]
+            else:
+                frame = load_datahub_dataset(source_id)["dataframe"]
+                if frame_cache is not None:
+                    frame_cache[source_id] = frame
         except Exception as exc:
             raise SourceRelationshipError(
                 "source_unavailable", f"Source '{source_id}' could not be profiled."
@@ -415,10 +451,10 @@ def _load_validation_inputs(relationship: Dict[str, Any]):
 
 
 def _evaluate_relationship(
-    relationship: Dict[str, Any], *, preview: bool = False
+    relationship: Dict[str, Any], *, preview: bool = False, frame_cache: Dict[str, Any] | None = None
 ) -> Dict[str, Any]:
     """Produce a complete validation result without persisting joined data."""
-    workspace, left_source, right_source, left, right = _load_validation_inputs(relationship)
+    workspace, left_source, right_source, left, right = _load_validation_inputs(relationship, frame_cache)
     diagnostics: list[Dict[str, Any]] = []
     left_fields = [pair["left_field"] for pair in relationship["field_pairs"]]
     right_fields = [pair["right_field"] for pair in relationship["field_pairs"]]
@@ -484,44 +520,52 @@ def _evaluate_relationship(
             "cardinality": inferred_cardinality,
             "filter_direction": SEMANTIC_FILTER_DIRECTIONS[inferred_cardinality],
         }
-    if preview or semantic:
-        left_id, right_id = left_source["source_id"], right_source["source_id"]
-        primary_id = workspace["primary_source_id"]
-        edges = _active_edges(workspace["workspace_id"], relationship.get("relationship_id"))
-        left_at_grain = _has_path(edges, primary_id, left_id)
-        right_at_grain = _has_path(edges, primary_id, right_id)
+    left_id, right_id = left_source["source_id"], right_source["source_id"]
+    active = _active_relationships(workspace["workspace_id"], relationship.get("relationship_id"))
+    member_order = [item["source_id"] for item in workspace["sources"]]
+    positions = {source_id: index for index, source_id in enumerate(member_order)}
+    aliases = {item["source_id"]: item["alias"] for item in workspace["sources"]}
+
+    def source_label(source: Dict[str, Any]) -> str:
+        return aliases.get(source["source_id"]) or source.get("name") or "source"
+
+    left_label, right_label = source_label(left_source), source_label(right_source)
+    # Derive the grain this model would execute at once the proposal joins the
+    # current active lookups. Validity never depends on import order or on
+    # which table the workspace happened to mark as primary.
+    semantic_graph = [
+        item for item in active
+        if item["execution_mode"] == "semantic" and item["cardinality"] != "many_to_many"
+    ]
+    if semantic and relationship["cardinality"] != "many_to_many":
+        semantic_graph.append(relationship)
+    grain = derive_grain(member_order, semantic_graph, workspace["primary_source_id"])
+    distances = grain["lookup_distances"]
+    grain_label = aliases.get(grain["grain_source_id"]) or "the analysis source"
     if semantic:
-        aliases = {item["source_id"]: item["alias"] for item in workspace["sources"]}
-        left_label = aliases.get(left_source["source_id"]) or left_source.get("name") or "left source"
-        right_label = aliases.get(right_source["source_id"]) or right_source.get("name") or "right source"
-        many_side = semantic_many_side(relationship["cardinality"])
-        grain_side = None
-        if left_at_grain != right_at_grain:
-            grain_side = "left" if left_at_grain else "right"
-        retained_side = many_side or (grain_side if relationship["cardinality"] == "one_to_one" else None)
+        cardinality = relationship["cardinality"]
+        if cardinality == "one_to_one":
+            # Either endpoint can be traversed; the one nearer the grain keeps its rows.
+            left_distance, right_distance = distances.get(left_id), distances.get(right_id)
+            closer_right = right_distance is not None and (left_distance is None or right_distance < left_distance)
+            retained_side = "right" if closer_right else "left"
+        else:
+            retained_side = semantic_many_side(cardinality)
         retained_sides = [retained_side] if retained_side else []
-        if many_side and grain_side and grain_side != many_side:
-            diagnostics.append(_diagnostic(
-                "semantic_reverse_traversal_unsupported",
-                "error",
-                "This path would expand the analysis from unique keys to repeating rows.",
-                "Choose an analysis primary source on the repeating side or use a model at that grain.",
-            ))
-        if relationship["cardinality"] != "many_to_many":
+        if cardinality != "many_to_many":
             if retained_sides == ["left"]:
                 execution_message = (
                     f"Keep every {left_label} row and add {right_label} details where available. "
                     "Missing lookup values stay blank."
                 )
-            elif retained_sides == ["right"]:
+            else:
                 execution_message = (
                     f"Keep every {right_label} row and add {left_label} details where available. "
                     "Missing lookup values stay blank."
                 )
-            else:
-                execution_message = (
-                    "Devstream keeps the analysis rows and adds matching values. Missing lookup values are blank."
-                )
+            many_prefix = retained_side
+            complete_rows = profile[f"{many_prefix}_row_count"] - profile[f"{many_prefix}_missing_rows"]
+            matched_rows = complete_rows - profile[f"{many_prefix}_without_match_rows"]
             diagnostics.append(_diagnostic(
                 "semantic_relationship_execution",
                 "info",
@@ -529,21 +573,57 @@ def _evaluate_relationship(
                 "Save the relationship to apply this lookup in the active model.",
                 retained_unmatched_sides=retained_sides,
                 filter_direction=relationship["filter_direction"],
+                analysis_grain_source_id=grain["grain_source_id"],
+                analysis_grain_reason=grain["reason"],
+                lookup_match_rate=round(matched_rows / complete_rows, 6) if complete_rows else 0.0,
             ))
+            excluded = {item["source_id"]: item["reason"] for item in grain["excluded_sources"]}
+            other_facts = [source_id for source_id, reason in excluded.items() if reason == "different_fact_grain"]
+            in_component = left_id in grain["component_source_ids"]
+            if in_component and other_facts:
+                excluded_labels = ", ".join(aliases.get(source_id, source_id) for source_id in other_facts)
+                diagnostics.append(_diagnostic(
+                    "semantic_multiple_fact_grains",
+                    "warning",
+                    f"More than one repeating (fact) table shares a lookup. Analysis uses {grain_label} rows, "
+                    f"so {excluded_labels} stays out of AI Chat and Analytics results instead of being duplicated.",
+                    "Keep one fact path active, or analyze the other fact table in its own model.",
+                    analysis_grain_source_id=grain["grain_source_id"],
+                    excluded_source_ids=other_facts,
+                ))
+            elif not in_component:
+                diagnostics.append(_diagnostic(
+                    "semantic_relationship_not_connected",
+                    "info",
+                    f"{left_label} and {right_label} are not yet connected to the {grain_label} model.",
+                    "Connect either table to the analysis model to include these fields in results.",
+                    analysis_grain_source_id=grain["grain_source_id"],
+                ))
     else:
         retained_sides = {
             "inner": [], "left": ["left"], "right": ["right"], "full": ["left", "right"],
         }[relationship["join_behavior"]]
+        # Legacy merges execute anchored at the primary source, so their row
+        # multiplication is measured from the endpoint already on that path.
+        primary_id = workspace["primary_source_id"]
+        edges = [(item["left_source_id"], item["right_source_id"]) for item in active]
+        left_anchor = _has_path(edges, primary_id, left_id)
+        right_anchor = _has_path(edges, primary_id, right_id)
+        basis = "right" if right_anchor and not left_anchor else "left"
+        profile["row_multiplication_basis"] = f"{basis}_source"
+        profile["estimated_row_multiplication"] = profile[f"estimated_{basis}_fanout"]
     profile["retained_unmatched_sides"] = retained_sides
     if preview:
         left_unique, right_unique = profile["left_unique"], profile["right_unique"]
         profile["observed_cardinality"] = _observed_cardinality(left_unique, right_unique)
-        positions = {source["source_id"]: index for index, source in enumerate(workspace["sources"])}
-        # Prefer the primary-connected side. With no anchor, use the repeating
-        # side first and fall back to the workspace's stable source order.
-        swap = (right_at_grain, not right_unique, -positions[right_id]) > (
-            left_at_grain, not left_unique, -positions[left_id]
-        )
+        unreachable = len(member_order) + 1
+
+        def order_rank(is_unique: bool, source_id: str) -> tuple:
+            # Canonical lookup order puts the repeating side first, then the
+            # side nearer the analysis grain, then stable workspace order.
+            return (not is_unique, -distances.get(source_id, unreachable), -positions[source_id])
+
+        swap = order_rank(right_unique, right_id) > order_rank(left_unique, left_id)
         profile["recommended_order"] = "swap" if swap else "as_selected"
         profile["recommended_cardinality"] = (
             _observed_cardinality(right_unique, left_unique) if swap else profile["observed_cardinality"]
@@ -598,20 +678,47 @@ def _evaluate_relationship(
                 right_unique=profile["right_unique"],
             )
         )
+    if profile["left_distinct_keys"] and profile["right_distinct_keys"] and not profile["matched_distinct_keys"]:
+        diagnostics.append(
+            _diagnostic(
+                "relationship_keys_do_not_overlap",
+                "warning",
+                "No key value appears in both sources, so every lookup value would be blank.",
+                "Check that the selected columns hold the same identifiers in both tables.",
+            )
+        )
+    has_text_key = any(_dtype_family(left[field]) == "string" for field in left_fields)
+    if has_text_key and (profile["left_unmatched_key_count"] or profile["right_unmatched_key_count"]):
+        normalized_matches = _normalized_key_overlap(left, right, left_fields, right_fields)
+        recovered = normalized_matches - profile["matched_distinct_keys"]
+        smaller = min(profile["left_distinct_keys"], profile["right_distinct_keys"])
+        if recovered >= max(1, int(round(0.05 * smaller))):
+            diagnostics.append(
+                _diagnostic(
+                    "relationship_key_format_mismatch",
+                    "warning",
+                    "Some keys differ only by letter case or surrounding spaces, so they will not match.",
+                    "Trim spaces and standardize letter case for the key columns, then validate again.",
+                    exact_matched_keys=profile["matched_distinct_keys"],
+                    normalized_matched_keys=normalized_matches,
+                )
+            )
     if profile["estimated_row_multiplication"] > ROW_MULTIPLICATION_WARNING:
         diagnostics.append(
             _diagnostic(
                 "estimated_row_multiplication",
                 "warning",
-                "The key profile indicates material row multiplication if execution is later enabled.",
-                "Review duplicate keys and grain before joined execution is implemented.",
+                "Repeated keys on both sides would multiply rows if these tables were joined.",
+                "Review duplicate keys and grain, or model the link through a bridge table.",
                 estimated_join_rows=profile["estimated_join_rows"],
                 estimated_row_multiplication=profile["estimated_row_multiplication"],
+                row_multiplication_basis=profile["row_multiplication_basis"],
                 warning_threshold=ROW_MULTIPLICATION_WARNING,
             )
         )
-    if not preview:
-        diagnostics.extend(_topology_diagnostics(relationship))
+    # Previews include graph safety too, so a proposal never looks activatable
+    # in the editor and then fails on save.
+    diagnostics.extend(_topology_diagnostics(relationship, active))
 
     error_codes = {item["code"] for item in diagnostics if item["severity"] == "error"}
     if relationship["cardinality"] == "many_to_many":
@@ -865,12 +972,12 @@ def _postgres_candidates(workspace: Dict[str, Any]) -> list[Dict[str, Any]]:
             pairs = constraint["field_pairs"]
             if any(pair["left_field"] not in fk_fields or pair["right_field"] not in referenced_fields for pair in pairs):
                 continue
+            # A foreign key is a lookup from the referencing rows to the unique
+            # referenced key, so it is always proposed in canonical
+            # many-to-one order. Activation no longer depends on which table
+            # was imported as primary, so the suggestion cannot contradict it.
             left_id, right_id = fk_source_id, referenced_id
             cardinality = "many_to_one"
-            if referenced_id == workspace["primary_source_id"]:
-                left_id, right_id = right_id, left_id
-                pairs = [{"left_field": pair["right_field"], "right_field": pair["left_field"]} for pair in pairs]
-                cardinality = "one_to_many"
             identity = json.dumps([workspace["workspace_id"], left_id, right_id, pairs], sort_keys=True)
             candidate_id = f"cand_{sha256(identity.encode('utf-8')).hexdigest()[:24]}"
             candidates[candidate_id] = {
@@ -904,57 +1011,171 @@ def profile_candidates(workspace_id: str) -> list[Dict[str, Any]]:
         raise SourceRelationshipError(
             "workspace_not_found", f"Workspace '{workspace_id}' was not found."
         )
+    frame_cache: Dict[str, Any] = {}
     if workspace["workspace_kind"] == "postgres":
-        return _postgres_candidates(workspace)
+        candidates = _postgres_candidates(workspace)
+    else:
+        candidates = _profiled_candidates(workspace, frame_cache)
+    existing = list_persisted_relationships(workspace_id)
+    for candidate in candidates:
+        _attach_activation_check(candidate, existing, frame_cache)
+    return candidates
+
+
+def _pair_signature(left_id: str, right_id: str, pairs: list[Dict[str, str]]) -> frozenset:
+    """Orientation-independent identity of a join between two sources."""
+    return frozenset(
+        frozenset(((left_id, pair["left_field"]), (right_id, pair["right_field"]))) for pair in pairs
+    )
+
+
+def _attach_activation_check(
+    candidate: Dict[str, Any], existing: list[Dict[str, Any]], frame_cache: Dict[str, Any]
+) -> None:
+    """Run the real activation validator on a suggestion before it is shown.
+
+    A suggestion carries the same verdict the save path would reach, so the
+    model view never proposes a link that activation then refuses without
+    explanation. A matching saved relationship is excluded from the graph
+    check so it is not reported as its own competing path.
+    """
+    signature = _pair_signature(candidate["left_source_id"], candidate["right_source_id"], candidate["field_pairs"])
+    match = next((
+        item for item in existing
+        if _pair_signature(item["left_source_id"], item["right_source_id"], item["field_pairs"]) == signature
+    ), None)
+    candidate["existing_relationship_id"] = match["relationship_id"] if match else None
+    proposal = {
+        "workspace_id": candidate["workspace_id"],
+        "relationship_id": candidate["existing_relationship_id"],
+        "left_source_id": candidate["left_source_id"],
+        "right_source_id": candidate["right_source_id"],
+        "field_pairs": candidate["field_pairs"],
+        "cardinality": candidate["cardinality"],
+        "execution_mode": "semantic",
+        "join_behavior": None,
+        "filter_direction": candidate["filter_direction"],
+    }
+    try:
+        result = _evaluate_relationship(proposal, frame_cache=frame_cache)
+    except SourceRelationshipError as exc:
+        candidate["activation_check"] = {"validation_state": "unavailable", "blocking_codes": [exc.code], "warning_codes": []}
+        return
+    candidate["activation_check"] = {
+        "validation_state": result["validation_state"],
+        "blocking_codes": [item["code"] for item in result["diagnostics"] if item["severity"] == "error"],
+        "warning_codes": [item["code"] for item in result["diagnostics"] if item["severity"] == "warning"],
+    }
+
+
+def _singular_tokens(name: str) -> set[str]:
+    """Entity names a table could be referenced by (orders -> order, categories -> category)."""
+    base = re.sub(r"\.(csv|tsv|txt|json|xlsx?|parquet|table)$", "", str(name or "").lower())
+    base = base.rsplit(".", 1)[-1]
+    normalized = _normalized_field_name(base)
+    tokens = {normalized}
+    if normalized.endswith("ies"):
+        tokens.add(normalized[:-3] + "y")
+    elif normalized.endswith(("sses", "xes", "ches", "shes")):
+        tokens.add(normalized[:-2])
+    elif normalized.endswith("s"):
+        tokens.add(normalized[:-1])
+    return {token for token in tokens if token}
+
+
+def _name_matched_fields(
+    left: pd.DataFrame, right: pd.DataFrame, left_names: set[str], right_names: set[str]
+) -> list[tuple[str, str, str]]:
+    """Pair columns by identical normalized names or the ``<entity>_id`` -> ``id`` convention."""
+    pairs = []
+    right_by_name = {_normalized_field_name(str(field)): str(field) for field in right.columns}
+    left_by_name = {_normalized_field_name(str(field)): str(field) for field in left.columns}
+    for normalized, left_field in left_by_name.items():
+        if normalized in right_by_name:
+            pairs.append((left_field, right_by_name[normalized], "field_name_match"))
+    for this_by_name, other_by_name, other_names, flipped in (
+        (left_by_name, right_by_name, right_names, False), (right_by_name, left_by_name, left_names, True),
+    ):
+        other_id = other_by_name.get("id")
+        if not other_id:
+            continue
+        for entity in other_names:
+            this_field = this_by_name.get(f"{entity}id")
+            if this_field and _normalized_field_name(this_field) not in other_by_name:
+                pairs.append((other_id, this_field, "foreign_key_naming") if flipped else (this_field, other_id, "foreign_key_naming"))
+    return list(dict.fromkeys(pairs))
+
+
+def _profiled_candidates(workspace: Dict[str, Any], frame_cache: Dict[str, Any]) -> list[Dict[str, Any]]:
+    """Profile compatible column names into lookup proposals for file-based workspaces."""
+    workspace_id = workspace["workspace_id"]
     candidates = []
     members = workspace["sources"]
     for left_member, right_member in combinations(members, 2):
         left_source = get_source(left_member["source_id"])
         right_source = get_source(right_member["source_id"])
         try:
-            left = load_datahub_dataset(left_member["source_id"])["dataframe"]
-            right = load_datahub_dataset(right_member["source_id"])["dataframe"]
+            frames = []
+            for member in (left_member, right_member):
+                if member["source_id"] not in frame_cache:
+                    frame_cache[member["source_id"]] = load_datahub_dataset(member["source_id"])["dataframe"]
+                frames.append(frame_cache[member["source_id"]])
         except Exception as exc:
             raise SourceRelationshipError(
                 "source_unavailable", "A workspace source could not be profiled for candidates."
             ) from exc
-        right_by_name = {_normalized_field_name(str(field)): str(field) for field in right.columns}
-        for left_field in map(str, left.columns):
-            right_field = right_by_name.get(_normalized_field_name(left_field))
-            if not right_field or _dtype_family(left[left_field]) != _dtype_family(right[right_field]):
+        left, right = frames
+        left_names = _singular_tokens(left_member.get("alias")) | _singular_tokens(left_source.get("name"))
+        right_names = _singular_tokens(right_member.get("alias")) | _singular_tokens(right_source.get("name"))
+        for left_field, right_field, match_kind in _name_matched_fields(left, right, left_names, right_names):
+            if _dtype_family(left[left_field]) != _dtype_family(right[right_field]):
                 continue
             profile = _profile_keys(left, right, [left_field], [right_field])
-            overlap_count = min(profile["left_distinct_keys"], profile["right_distinct_keys"])
-            matched_ratio = 1.0 - max(profile["left_unmatched_rate"], profile["right_unmatched_rate"])
-            if overlap_count == 0 or matched_ratio <= 0:
+            if not profile["matched_distinct_keys"]:
                 continue
-            cardinality = _observed_cardinality(profile["left_unique"], profile["right_unique"])
+            if not profile["left_unique"] and not profile["right_unique"]:
+                # Repeating keys on both sides cannot be a lookup; proposing
+                # it would contradict activation, which blocks many-to-many.
+                continue
+            # Canonical order: repeating side first, then workspace order.
+            flip = profile["left_unique"] and not profile["right_unique"]
+            many_source, one_source = (right_source, left_source) if flip else (left_source, right_source)
+            many_field, one_field = (right_field, left_field) if flip else (left_field, right_field)
+            many_prefix = "right" if flip else "left"
+            cardinality = "one_to_one" if profile["left_unique"] and profile["right_unique"] else "many_to_one"
+            complete_many = profile[f"{many_prefix}_row_count"] - profile[f"{many_prefix}_missing_rows"]
+            # Referential integrity: the share of repeating rows that find their lookup.
+            integrity = 1.0 - profile[f"{many_prefix}_without_match_rows"] / max(complete_many, 1)
+            matched_ratio = 1.0 - max(profile["left_unmatched_rate"], profile["right_unmatched_rate"])
+            confidence = 0.45 + 0.45 * integrity + (0.1 if match_kind == "field_name_match" else 0.05)
             identity = json.dumps(
-                [workspace_id, left_source["source_id"], left_field, right_source["source_id"], right_field],
+                [workspace_id, many_source["source_id"], many_field, one_source["source_id"], one_field],
                 separators=(",", ":"),
             )
             candidates.append(
                 {
                     "candidate_id": f"cand_{sha256(identity.encode('utf-8')).hexdigest()[:24]}",
                     "workspace_id": workspace_id,
-                    "left_source_id": left_source["source_id"],
-                    "right_source_id": right_source["source_id"],
-                    "field_pairs": [{"left_field": left_field, "right_field": right_field}],
+                    "left_source_id": many_source["source_id"],
+                    "right_source_id": one_source["source_id"],
+                    "field_pairs": [{"left_field": many_field, "right_field": one_field}],
                     "cardinality": cardinality,
                     "execution_mode": "semantic",
                     "filter_direction": SEMANTIC_FILTER_DIRECTIONS[cardinality],
                     "is_active": False,
                     "is_suggested": True,
                     "is_confirmed": False,
-                    "confidence": round(max(0.0, min(1.0, 0.6 + (0.4 * matched_ratio))), 6),
+                    "confidence": round(max(0.0, min(1.0, confidence)), 6),
                     "evidence": {
-                        "field_name_match": True,
+                        "field_name_match": match_kind == "field_name_match",
+                        "match_kind": match_kind,
                         "type_family": _dtype_family(left[left_field]),
                         "matched_key_ratio": round(matched_ratio, 6),
-                        "left_unique": profile["left_unique"],
-                        "right_unique": profile["right_unique"],
+                        "referential_integrity": round(integrity, 6),
+                        "left_unique": profile["right_unique" if flip else "left_unique"],
+                        "right_unique": profile["left_unique" if flip else "right_unique"],
                     },
-                    "explanation": "Matching field names, compatible types, and overlapping profiled keys support this proposal but do not prove join correctness.",
+                    "explanation": "Column names, compatible types, and overlapping keys support this proposal but do not prove that the fields identify the same entity.",
                     "confirmation_required": True,
                 }
             )

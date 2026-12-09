@@ -29,8 +29,9 @@ from backend.services.semantic_model import (
     build_namespaced_semantic_model,
     infer_semantic_model_from_dataframe,
 )
+from backend.services.semantic_grain import connected_component, derive_grain, is_lookup_traversal, lookup_distances
 from backend.services.source_relationships import (
-    SourceRelationshipError, get_relationship, semantic_many_side,
+    SourceRelationshipError, get_relationship,
 )
 from backend.services.workspace_context import build_analysis_context
 
@@ -237,22 +238,9 @@ def resolve_active_model_analysis_context(workspace_id: Any) -> Dict[str, Any]:
 
     primary_source_id = workspace["primary_source_id"]
     selected_source_ids = {primary_source_id}
-    adjacency: Dict[str, set[str]] = {}
     for relationship in executable_relationships:
-        left_id = relationship["left_source_id"]
-        right_id = relationship["right_source_id"]
-        selected_source_ids.update((left_id, right_id))
-        adjacency.setdefault(left_id, set()).add(right_id)
-        adjacency.setdefault(right_id, set()).add(left_id)
-
-    connected = set()
-    pending = [primary_source_id]
-    while pending:
-        source_id = pending.pop()
-        if source_id in connected:
-            continue
-        connected.add(source_id)
-        pending.extend(adjacency.get(source_id, set()) - connected)
+        selected_source_ids.update((relationship["left_source_id"], relationship["right_source_id"]))
+    connected = connected_component(primary_source_id, executable_relationships)
     if connected != selected_source_ids:
         raise RelationshipExecutionError(
             "active_data_model_disconnected",
@@ -279,12 +267,77 @@ def resolve_active_model_analysis_context(workspace_id: Any) -> Dict[str, Any]:
             [{"code": exc.code, "message": str(exc)}],
         ) from exc
 
-    _validate_execution_modes(ordered_relationships, primary_source_id)
+    # Validate the entire active tree before narrowing it. Otherwise a cycle
+    # or disconnected branch could disappear during fact selection.
+    if all(item["execution_mode"] == "semantic" for item in ordered_relationships):
+        grain = derive_grain(ordered_source_ids, ordered_relationships, primary_source_id)
+        ordered_source_ids = grain["included_source_ids"]
+        included = set(ordered_source_ids)
+        selected = [
+            item for item in ordered_relationships
+            if item["left_source_id"] in included and item["right_source_id"] in included
+        ]
+        ordered_relationships = _validate_graph(ordered_source_ids, selected, grain["grain_source_id"])
+    else:
+        _validate_execution_modes(ordered_relationships, primary_source_id, ordered_source_ids)
     return build_analysis_context(
-        workspace,
-        ordered_source_ids,
-        [relationship["relationship_id"] for relationship in ordered_relationships],
+        workspace, ordered_source_ids, [item["relationship_id"] for item in ordered_relationships],
     )
+
+
+def describe_active_model(workspace_id: Any) -> Dict[str, Any]:
+    """Summarize how the active Data Model will execute, without raising for repairable state.
+
+    The Model view uses this to show the analysis grain and any sources left
+    out of results, so users never have to infer hidden execution state.
+    """
+    workspace = get_workspace(str(workspace_id or "").strip())
+    if workspace is None:
+        raise RelationshipExecutionError("workspace_not_found", f"Workspace '{workspace_id}' was not found.")
+    aliases = _source_aliases(workspace)
+    primary_source_id = workspace["primary_source_id"]
+    summary: Dict[str, Any] = {
+        "workspace_id": workspace["workspace_id"],
+        "workspace_version": workspace["version"],
+        "primary_source_id": primary_source_id,
+        "status": "ready",
+        "grain_source_id": primary_source_id,
+        "grain_source_alias": aliases.get(primary_source_id),
+        "grain_reason": "workspace_primary",
+        "included_source_ids": [primary_source_id],
+        "relationship_ids": [],
+        "excluded_sources": [],
+        "error": None,
+    }
+    try:
+        context = resolve_active_model_analysis_context(workspace["workspace_id"])
+    except RelationshipExecutionError as exc:
+        summary.update(status="needs_repair", error={"code": exc.code, "message": str(exc)})
+        return summary
+    grain_source_id = primary_source_id
+    excluded = []
+    if context["relationship_ids"] or len(context["source_ids"]) == 1:
+        active = [item for item in list_persisted_relationships(workspace["workspace_id"]) if item.get("is_active")]
+        if active and {item["execution_mode"] for item in active} == {"semantic"}:
+            membership_order = [item["source_id"] for item in workspace.get("sources") or []]
+            grain = derive_grain(membership_order, active, primary_source_id)
+            grain_source_id = grain["grain_source_id"]
+            summary["grain_reason"] = grain["reason"]
+            endpoints = {item["left_source_id"] for item in active} | {item["right_source_id"] for item in active}
+            excluded = [
+                {**item, "source_alias": aliases.get(item["source_id"])}
+                for item in grain["excluded_sources"]
+                if item["source_id"] in endpoints
+            ]
+    summary.update(
+        grain_source_id=grain_source_id,
+        grain_source_alias=aliases.get(grain_source_id),
+        included_source_ids=context["source_ids"],
+        relationship_ids=context["relationship_ids"],
+        excluded_sources=excluded,
+        status="partial" if excluded else "ready",
+    )
+    return summary
 
 
 def _validate_graph(
@@ -359,8 +412,15 @@ def _validate_graph(
     return ordered
 
 
-def _validate_execution_modes(relationships: list[Dict[str, Any]], primary_source_id: str) -> None:
-    """Ensure every semantic step is a lookup from the current analysis grain."""
+def _validate_execution_modes(
+    relationships: list[Dict[str, Any]], primary_source_id: str, source_ids: list[str],
+) -> str:
+    """Check the path's execution mode and return the source it executes from.
+
+    Legacy merges stay anchored at the workspace primary source. A semantic
+    path executes from its derived grain and must reach every selected source
+    through lookups, so no step can multiply analysis rows.
+    """
     modes = {relationship["execution_mode"] for relationship in relationships}
     if len(modes) > 1:
         raise RelationshipExecutionError(
@@ -368,20 +428,19 @@ def _validate_execution_modes(relationships: list[Dict[str, Any]], primary_sourc
             "The analysis path mixes saved explicit merges and semantic relationships. Select a path using one execution mode.",
         )
     if modes != {"semantic"}:
-        return
+        return primary_source_id
 
-    connected = {primary_source_id}
-    for relationship in relationships:
-        left_id, right_id = relationship["left_source_id"], relationship["right_source_id"]
-        current_side = "left" if left_id in connected else "right"
-        many_side = semantic_many_side(relationship["cardinality"])
-        if many_side and current_side != many_side:
-            raise RelationshipExecutionError(
-                "semantic_reverse_traversal_unsupported",
-                "The selected path would expand the analysis from unique keys to repeating rows. Choose a primary source on the repeating side.",
-                [{"relationship_id": relationship["relationship_id"], "from_side": current_side}],
-            )
-        connected.update((left_id, right_id))
+    grain = derive_grain(source_ids, relationships, primary_source_id)
+    if grain["excluded_sources"]:
+        raise RelationshipExecutionError(
+            "semantic_reverse_traversal_unsupported",
+            "The selected path joins more than one repeating (fact) table, which would duplicate rows. Select one fact path.",
+            [{
+                "analysis_grain_source_id": grain["grain_source_id"],
+                "excluded_source_ids": [item["source_id"] for item in grain["excluded_sources"]],
+            }],
+        )
+    return grain["grain_source_id"]
 
 
 def _join_step_evidence(
@@ -492,6 +551,62 @@ def _aggregate_governance(
     }
 
 
+def _annotate_lookup_measure_grain(
+    semantic_model: Dict[str, Any], repeated_lookup_keys: Dict[str, list[str]], aliases: Dict[str, str]
+) -> None:
+    """Mark measures owned by repeating lookup sources with their row identity.
+
+    In a fact-grain result a customer row repeats once per order. Summing
+    ``customers.credit_limit`` over those rows would count each customer many
+    times, so such measures carry ``aggregation_grain`` and the metric
+    resolver aggregates them over distinct lookup rows instead.
+    """
+    for metric in semantic_model.get("metrics") or []:
+        source_id = metric.get("source_id")
+        if source_id in repeated_lookup_keys:
+            metric["aggregation_grain"] = {
+                "policy": "distinct_lookup_rows",
+                "source_id": source_id,
+                "source_alias": aliases.get(source_id),
+                "key_fields": list(repeated_lookup_keys[source_id]),
+            }
+
+
+def _excluded_active_sources(
+    workspace: Dict[str, Any], selected_source_ids: list[str], aliases: Dict[str, str], grain_id: str
+) -> list[Dict[str, Any]]:
+    """Report active-model sources this result leaves out, and why."""
+    try:
+        active = [item for item in list_persisted_relationships(workspace["workspace_id"]) if item.get("is_active")]
+    except SourceRelationshipRepositoryError as exc:
+        raise RelationshipExecutionError(exc.code, str(exc)) from exc
+    selected = set(selected_source_ids)
+    endpoints = [
+        source_id
+        for item in active
+        for source_id in (item["left_source_id"], item["right_source_id"])
+    ]
+    reachable = connected_component(grain_id, active)
+    lookups = lookup_distances(grain_id, active) if all(
+        item["execution_mode"] == "semantic" for item in active
+    ) else reachable
+
+    def exclusion_reason(source_id: str) -> str:
+        if source_id not in reachable:
+            return "not_connected"
+        return "outside_analysis_path" if source_id in lookups else "different_fact_grain"
+
+    return [
+        {
+            "source_id": source_id,
+            "source_alias": aliases.get(source_id),
+            "reason": exclusion_reason(source_id),
+        }
+        for source_id in dict.fromkeys(endpoints)
+        if source_id not in selected
+    ]
+
+
 def execute_analysis_context(value: Any) -> Dict[str, Any]:
     """Resolve identities, compile an explicit path, and return one bounded bundle."""
     context = _required_context(value)
@@ -581,7 +696,15 @@ def execute_analysis_context(value: Any) -> Dict[str, Any]:
     ordered_relationships = _validate_graph(
         context["source_ids"], relationships, context["primary_source_id"]
     )
-    _validate_execution_modes(ordered_relationships, context["primary_source_id"])
+    selected_ids = set(context["source_ids"])
+    membership_order = [
+        item["source_id"] for item in workspace["sources"] if item["source_id"] in selected_ids
+    ]
+    grain_id = _validate_execution_modes(ordered_relationships, context["primary_source_id"], membership_order)
+    if grain_id != context["primary_source_id"]:
+        # Semantic lookups execute from the derived fact grain. Re-derive the
+        # deterministic traversal from there; the tree itself is unchanged.
+        ordered_relationships = _validate_graph(context["source_ids"], relationships, grain_id)
     if len(context["source_ids"]) == 1:
         source = sources[0]
         source_id = source["source_id"]
@@ -613,11 +736,15 @@ def execute_analysis_context(value: Any) -> Dict[str, Any]:
             }
 
     primary_id = context["primary_source_id"]
-    result = namespaced_frames[primary_id].copy()
+    result = namespaced_frames[grain_id].copy()
     result.insert(0, "__primary_row_id", range(len(result.index)))
     primary_rows = len(result.index)
-    joined_sources = {primary_id}
+    joined_sources = {grain_id}
     join_order = []
+    # Sources whose rows can repeat in the flattened result (reached through
+    # at least one many-to-one step) and the key that identifies one of their
+    # rows. Measures owned by those sources aggregate over distinct rows.
+    repeated_lookup_keys: Dict[str, list[str]] = {}
     for step, relationship in enumerate(ordered_relationships, start=1):
         semantic = relationship["execution_mode"] == "semantic"
         if step == 1 and not semantic:
@@ -643,6 +770,16 @@ def execute_analysis_context(value: Any) -> Dict[str, Any]:
         _enforce_preflight_limit(relationship["relationship_id"], estimated_rows, primary_rows)
         input_rows = len(result.index)
         if semantic:
+            from_source_id = left_id if current_is_left else right_id
+            if not is_lookup_traversal(relationship, from_source_id):
+                # Defensive: the grain derivation already guarantees this.
+                raise RelationshipExecutionError(
+                    "semantic_reverse_traversal_unsupported",
+                    "A semantic step would expand analysis rows. Revalidate the Data Model.",
+                    [{"relationship_id": relationship["relationship_id"]}],
+                )
+            if relationship["cardinality"] != "one_to_one" or from_source_id in repeated_lookup_keys:
+                repeated_lookup_keys[new_source_id] = list(new_fields)
             result = _enrich_semantic_rows(
                 result, new_frame, current_fields, new_fields, relationship["relationship_id"],
             )
@@ -705,6 +842,7 @@ def execute_analysis_context(value: Any) -> Dict[str, Any]:
         aliases=aliases,
         workspace=workspace,
     )
+    _annotate_lookup_measure_grain(semantic_model, repeated_lookup_keys, aliases)
     lineage = {
         "schema_version": LINEAGE_VERSION,
         "workspace_id": workspace["workspace_id"],
@@ -741,10 +879,20 @@ def execute_analysis_context(value: Any) -> Dict[str, Any]:
         "join_order": join_order,
         "observed_fanout": observed_fanout,
         "primary_grain": {
-            "source_id": primary_id,
-            "source_alias": aliases[primary_id],
+            # Kept under its original key for compatibility. ``source_id`` is
+            # the source whose rows the result preserves: the workspace primary
+            # for legacy merges, the derived fact grain for semantic lookups.
+            "source_id": grain_id,
+            "source_alias": aliases[grain_id],
             "anchored_join_order": True,
+            "workspace_primary_source_id": primary_id,
+            "derived": grain_id != primary_id,
         },
+        "lookup_measure_grains": {
+            source_id: {"source_alias": aliases[source_id], "key_fields": list(fields)}
+            for source_id, fields in repeated_lookup_keys.items()
+        },
+        "excluded_sources": _excluded_active_sources(workspace, context["source_ids"], aliases, grain_id),
     }
     return {
         "dataframe": result,
