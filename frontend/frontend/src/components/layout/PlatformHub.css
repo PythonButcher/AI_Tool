@@ -829,7 +829,8 @@
 }
 
 .platform-hub__account-btn {
-  background: var(--hub-surface-subtle);
+  border-radius: 999px;
+  background: transparent;
 }
 
 .platform-hub__mode-toggle:hover,
@@ -1772,9 +1773,9 @@ body:has(#devstream-workspace[hidden]) > .MuiTooltip-popper {
 }
 
 .platform-hub[data-reader] .datastream-account summary {
-  border-color: var(--hub-hairline);
-  border-radius: 4px;
-  background: var(--hub-surface-subtle);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
 }
 
 .platform-hub[data-reader] .datastream-account summary:hover {

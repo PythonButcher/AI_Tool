@@ -1,5 +1,6 @@
 import React from 'react';
-import { FaImage, FaCopy, FaFilePdf, FaCloudUploadAlt } from 'react-icons/fa';
+import { FaImage, FaCopy, FaFilePdf } from 'react-icons/fa';
+import { UploadGlyph } from '../../components/layout/ModernActionIcons';
 import { exportChartToPdf } from '../../utils/appPdfExport';
 
 export default function ChartToolbar({ chartRef, onExportPdf }) {
@@ -127,7 +128,7 @@ export default function ChartToolbar({ chartRef, onExportPdf }) {
 
       
       <button style={buttonStyle} onClick={handleClick('Web Clipboard')} aria-label="Send chart to web clipboard" title="Send chart to web clipboard">
-        <FaCloudUploadAlt /> Web Clipboard
+        <UploadGlyph size={15} /> Web Clipboard
       </button>
     </div>
   );

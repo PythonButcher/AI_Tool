@@ -8,9 +8,9 @@ import {
   FaTachometerAlt,
   FaPlus,
   FaServer,
-  FaCloudUploadAlt,
   FaBoxOpen
 } from 'react-icons/fa';
+import { UploadGlyph } from './ModernActionIcons';
 import FieldsPanel from '../insights/FieldsPanel';
 import SemanticModelPanel from '../insights/SemanticModelPanel';
 import FileUpload from '../data_management/FileUpload';
@@ -71,7 +71,7 @@ const DataPane = ({
       return (
         <div className="sources-grid">
           <button className="source-card" onClick={() => setActiveSource('upload')}>
-            <FaCloudUploadAlt className="source-card__icon" />
+            <UploadGlyph size={22} className="source-card__icon" />
             <div className="source-card__info">
               <h4>Local File</h4>
               <p>CSV, Excel, JSON, PDF</p>

@@ -33,8 +33,8 @@ import {
   FaThumbtack,
   FaTimes,
   FaTrashAlt,
-  FaUserCircle,
 } from 'react-icons/fa';
+import { AccountGlyph } from './ModernActionIcons';
 import { ThemeContext } from '../../context/ThemeContext';
 import DatastreamAccount, { useDatastreamAccount } from './DatastreamAccount';
 import {
@@ -1919,7 +1919,7 @@ export default function PlatformHub({ links = {}, headingRef }) {
               aria-controls={`${hubId}-account-panel`}
               onClick={() => setAccountOpen(open => !open)}
             >
-              <FaUserCircle aria-hidden="true" />
+              <AccountGlyph size={16} />
               <span>Sign-in preview</span>
               <span className="platform-hub__mini-tag">Planned</span>
             </button>

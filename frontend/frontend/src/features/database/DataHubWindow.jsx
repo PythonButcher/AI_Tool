@@ -4,6 +4,7 @@ import axios from 'axios';
 import { FaArrowRight, FaDatabase, FaFileExport, FaSearch } from 'react-icons/fa';
 import { WarehouseContext } from '../../context/WarehouseContext';
 import { useDatastreamAccount } from '../../components/layout/DatastreamAccount';
+import { UploadGlyph } from '../../components/layout/ModernActionIcons';
 import ReportPublishDialog from '../publishing/ReportPublishDialog';
 import './DataHubWindow.css';
 
@@ -325,7 +326,7 @@ export default function DataHubWindow({ onUpload, onOpenDataset, onModelDataset 
                 {!sources.length && <p>Use Save Dataset in the workspace to add data here.</p>}
                 {sources.length
                   ? <button type="button" onClick={() => setSearch('')}>Clear search</button>
-                  : <button type="button" onClick={onUpload}>Upload data</button>}
+                  : <button type="button" onClick={onUpload}><UploadGlyph size={15} /> Upload data</button>}
               </div>
             )}
 

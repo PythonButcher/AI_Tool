@@ -4,8 +4,9 @@ import {
   FaCode, FaColumns, FaCopy, FaDatabase, FaDownload,
   FaCompress, FaEllipsisH, FaExpand, FaFileExport, FaFilePdf, FaFolderOpen, FaHistory, FaLayerGroup,
   FaPalette, FaPlay, FaPlus, FaPrint, FaRedo, FaRobot, FaSearch,
-  FaSlidersH, FaSyncAlt, FaTable, FaThLarge, FaThumbtack, FaTimes, FaTrash, FaUndo, FaUpload,
+  FaSlidersH, FaSyncAlt, FaTable, FaThLarge, FaThumbtack, FaTimes, FaTrash, FaUndo,
 } from 'react-icons/fa';
+import { UploadGlyph } from '../../components/layout/ModernActionIcons';
 import { DataContext, normalizeDatasetRows, useActiveDataset, useSemanticModel } from '../../context/DataContext';
 import { useWindowContext } from '../../context/WindowContext';
 import { useDatastreamAccount } from '../../components/layout/DatastreamAccount';
@@ -827,7 +828,7 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
                 <button type="button" className="is-primary" onClick={() => startAnalysis()}><FaPlus /><span>New analysis</span></button>
                 <button type="button" onClick={() => createBoard(false)}><FaThLarge /><span>New dashboard</span></button>
                 <button type="button" onClick={() => createBoard(true)} disabled={!canGenerateOverview}><FaLayerGroup /><span>Overview template</span></button>
-                <button type="button" onClick={() => importRef.current.click()}><FaUpload /><span>Import workspace JSON</span></button>
+                <button type="button" onClick={() => importRef.current.click()}><UploadGlyph size={16} /><span>Import workspace JSON</span></button>
               </div>
               <div className="analytics-inspector-card">
                 <div className="analytics-card-title"><FaLayerGroup /><span>Local templates</span></div>

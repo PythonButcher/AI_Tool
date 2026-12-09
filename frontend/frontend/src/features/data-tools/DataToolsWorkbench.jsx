@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FaArrowRight, FaChartBar, FaCheck, FaClipboardCheck, FaCode, FaColumns, FaCopy, FaDatabase, FaFilter, FaFolderOpen,
-  FaProjectDiagram, FaSave, FaSlidersH, FaTable, FaThList, FaUpload, FaWaveSquare,
+  FaProjectDiagram, FaSave, FaSlidersH, FaTable, FaThList, FaWaveSquare,
 } from 'react-icons/fa';
+import { UploadGlyph } from '../../components/layout/ModernActionIcons';
 import ApiDataForm from '../api/APiDataForm';
 import DatabaseConnectForm from '../database/DatabaseConnectForm';
 import { describeFields, displayCell, filterWorkingRows, findDuplicateRows, profileField } from './workingRows';
@@ -245,7 +246,7 @@ export default function DataToolsWorkbench({
           </dl>}
           <div className="dt-hero__actions">
             {dataset?.canSave && <button type="button" className="dt-button dt-button--primary" onClick={actions.save} disabled={isApplyingRefine}><FaSave aria-hidden="true" /> Save Dataset</button>}
-            <button type="button" className="dt-button" onClick={actions.upload}><FaUpload aria-hidden="true" /> Upload data</button>
+            <button type="button" className="dt-button" onClick={actions.upload}><UploadGlyph size={16} /> Upload data</button>
             <button type="button" className="dt-button" onClick={actions.openHub}><FaFolderOpen aria-hidden="true" /> Open Data Hub</button>
           </div>
         </header>

@@ -91,12 +91,25 @@
 }
 
 .app-banner__upload {
-  background: var(--accent-blue);
+  gap: 7px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--accent-blue), color-mix(in srgb, var(--accent-blue) 76%, #4f46e5));
   color: var(--text-on-accent);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent-blue) 28%, transparent);
+  transition: transform .15s ease, box-shadow .15s ease, filter .15s ease;
 }
 
 .app-banner__upload:hover {
-  background: var(--accent-blue-hover);
+  background: linear-gradient(135deg, var(--accent-blue), color-mix(in srgb, var(--accent-blue) 70%, #4f46e5));
+  filter: brightness(1.06);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent-blue) 36%, transparent);
+  transform: translateY(-0.5px);
+}
+
+.app-banner__upload:active {
+  transform: translateY(0);
 }
 
 .app-banner__save {
