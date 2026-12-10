@@ -105,18 +105,6 @@ def lookup_distances(start: str, relationships: Sequence[Dict[str, Any]]) -> Dic
     return distances
 
 
-def infer_primary_source(
-    row_counts: dict[str, int], relationships: Sequence[Dict[str, Any]]
-) -> str:
-    """Choose an initial anchor from source evidence before a workspace has a primary."""
-    def score(source_id: str) -> tuple[int, int, str]:
-        # A lookup path adds dimensions without expanding the candidate's rows.
-        coverage = len(lookup_distances(source_id, relationships))
-        return (-coverage, -row_counts[source_id], source_id)
-
-    return min(row_counts, key=score)
-
-
 def derive_grain(
     source_ids: Sequence[str],
     relationships: Sequence[Dict[str, Any]],

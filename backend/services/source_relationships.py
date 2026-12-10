@@ -227,7 +227,8 @@ def _key_series(frame: pd.DataFrame, fields: list[str]) -> pd.Series:
     """Build hashable composite keys while retaining null-bearing rows."""
     if len(fields) == 1:
         return frame[fields[0]].map(lambda value: (value,))
-    return frame[fields].apply(lambda row: tuple(row.tolist()), axis=1)
+    # Iterating columns as tuples preserves exact integer keys in mixed numeric rows.
+    return pd.Series(list(frame[fields].itertuples(index=False, name=None)), index=frame.index, dtype=object)
 
 
 def _non_null_keys(frame: pd.DataFrame, fields: list[str]) -> pd.Series:

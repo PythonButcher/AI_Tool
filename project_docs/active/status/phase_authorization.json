@@ -1,6 +1,12 @@
 {
   "schema_version": 1,
   "authorized_work": {
+    "name": "Prepare the PostgreSQL picker handoff",
+    "scope": "Codex lead prepares the bounded picker handoff from the verified import API and source evidence."
+  },
+  "saved_postgres_model_deletion_checkpoint": {
+    "lifecycle_state": "AWAITING USER ACCEPTANCE",
+    "owner": "User",
     "name": "Delete saved PostgreSQL models",
     "allowed_paths": [
       "backend/db/backend_db.py",
@@ -79,7 +85,7 @@
     ]
   },
   "authorization_state": "AUTHORIZED",
-  "lifecycle_state": "AWAITING USER ACCEPTANCE",
+  "lifecycle_state": "IN PROGRESS",
   "windows_startup_acceptance_checkpoint": {
     "lifecycle_state": "AWAITING USER ACCEPTANCE",
     "owner": "User",
@@ -153,7 +159,26 @@
     "evidence": "Direct user request to repair the interrupted semantic modeling and relationship backend enhancements.",
     "scope": "Relationship validation, grain selection, execution, metric aggregation, contract and regression tests. Portal ownership remains unchanged."
   },
+  "primary_inference_validation": {
+    "new_tests_required": 75,
+    "required_pass_count": 75,
+    "new_tests_collected": 75,
+    "new_tests_passed": 75,
+    "review_cases_added": 14,
+    "recommendation_cases_passed_after_review": 89,
+    "focused_regressions_passed": 51,
+    "skips": 0,
+    "xfails": 0,
+    "fixture_storage": "Unique temporary test folder and disposable PostgreSQL 17 and SQLite databases"
+  },
   "user_implementation_authorization": {
+    "approved_by": "User",
+    "approved_at": "2026-12-09",
+    "evidence": "Desktop chat directs Codex to research other systems, create the plan, and start a new chat to enhance the engine with 75 new passing tests and a task-specific temporary test folder.",
+    "instruction": "Implement global evidence-based primary-table inference in the new Codex chat and pass all 75 new tests.",
+    "codex_frontend_implementation_authorized": false
+  },
+  "saved_postgres_model_deletion_authorization": {
     "approved_by": "User",
     "approved_at": "2026-12-08",
     "evidence": "Desktop chat approval: Pause publishing and authorize Codex to edit React (Recommended).",
@@ -631,7 +656,7 @@
     "scope": "Codex may redesign the AI Chat window hierarchy, header, conversation, composer, results panel and responsive styling while retaining implemented BI and dashboard behavior.",
     "codex_frontend_implementation_authorized": true
   },
-  "diff_baseline": "c3d630551ad2f75e7b69f5d4b4220a8c951f7bc6",
+  "diff_baseline": "cfb9067b671e1135bef7b4451119c7a1e33d6532",
   "authority_kind": "user_implementation",
   "ai_chat_improvement_authorization": {
     "approved_by": "User",
@@ -804,6 +829,27 @@
     "acceptance": "Accepted by the user in chat on 2026-11-22."
   },
   "allowed_paths": [
+    "backend/services/primary_table_inference.py",
+    "backend/services/postgres_workspace.py",
+    "backend/services/semantic_grain.py",
+    "backend/services/source_relationships.py",
+    "backend/services/workspace_context.py",
+    "backend/routes/sql_fetch.py",
+    "tests/primary_table_inference/**",
+    "tests/test_postgres_workspace.py",
+    "tests/test_source_relationships.py",
+    "tests/test_relationship_execution.py",
+    "project_docs/INDEX.md",
+    "project_docs/active/primary_table_inference.md",
+    "project_docs/active/contracts/postgres_workspace.md",
+    "project_docs/active/contracts/multiple_data_source_relationships.md",
+    "project_docs/active/ai_hand_off/postgres_primary_table_picker.md",
+    "project_docs/active/reviews/phase16_primary_table_inference_codex_handoff.md",
+    "project_docs/active/active_gate/README.md",
+    "project_docs/active/status/project_execution_status.md",
+    "project_docs/active/status/phase_authorization.json"
+  ],
+  "retained_saved_model_deletion_paths": [
     "backend/repositories/source_workspace_repository.py",
     "backend/routes/sql_fetch.py",
     "frontend/frontend/src/features/database/DatabaseConnectForm*",
@@ -935,5 +981,5 @@
     "project_docs/archive/datastream_hub_platform_entry_accepted_2026_11_25.md"
   ],
   "accepted_change_snapshot": "project_docs/active/status/accepted_change_snapshot.json",
-  "codex_frontend_edits_allowed": true
+  "codex_frontend_edits_allowed": false
 }

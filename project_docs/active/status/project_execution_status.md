@@ -1,22 +1,26 @@
 # Project Execution Status
 
-## Current Gate: Delete saved PostgreSQL models
+## Current Gate: Prepare the PostgreSQL picker handoff
 
-- **Current Gate**: Delete saved PostgreSQL models
-- **Roadmap Phase**: Phase 15
-- **Phase State**: `AWAITING USER ACCEPTANCE`
-- **What This State Means**: The saved-model Delete action is ready for the user's browser decision.
-- **Current Milestone**: Saved PostgreSQL model deletion
-- **Automatic Continuation**: `WAIT_FOR_USER`
-- **Current Owner**: User
-- **Backend Readiness**: `complete`
+- **Current Gate**: Prepare the PostgreSQL picker handoff
+- **Roadmap Phase**: Phase 16
+- **Phase State**: `IN PROGRESS`
+- **What This State Means**: The lead Codex chat owns the picker handoff. The import API is ready for integration.
+- **Current Milestone**: Step 1: Prepare the PostgreSQL picker handoff
+- **Automatic Continuation**: `CONTINUE`
+- **Current Owner**: Codex
+- **Backend Readiness**: `backend_contract_ready`
 - **Frontend Readiness**: `backend_contract_ready`
-- **Required Action**: User browser acceptance in chat.
+- **Required Action**: The lead Codex chat uses the active gate to prepare a bounded handoff for automatic selection, explicit manual choice, and HTTP 409 recovery in the picker.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
-- **Roadmap**: `project_docs/active/contracts/postgres_workspace.md`
+- **Roadmap**: `project_docs/active/primary_table_inference.md`
 - **Active Handoff**: None
-- **Latest Verification**: 24 backend tests with disposable PostgreSQL 17, four React tests, 31 hook tests, SQLite migration verification, Python compilation and the Devstream build passed. The full repository harness flagged unrelated edits in `MenuBar.css` and `ModernActionIcons.jsx`.
+- **Latest Verification**: All 89 recommendation cases, including 14 review cases, and 51 focused regressions passed on disposable PostgreSQL 17. The backend review covered multi-column lookups, link cardinality, composite keys, column permissions, and subject evidence. Automatic picker requests omit `primary`.
+
+## Pending Saved PostgreSQL Model Deletion Acceptance
+
+The saved-model Delete action awaits the user's browser decision. Verification covered 24 backend tests against disposable PostgreSQL 17, four React tests, 31 hook tests, SQLite migration, Python compilation, and the Devstream build. The [PostgreSQL contract](../contracts/postgres_workspace.md) defines the deletion behavior.
 
 ## Paused Devstream Report Publishing
 

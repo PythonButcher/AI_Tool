@@ -443,6 +443,7 @@ class PostgresWorkspaceIntegrationTests(unittest.TestCase):
                 {'schema': 'public', 'table': 'payments', 'columns': ['payment_id', 'payment_amount']},
                 {'schema': 'public', 'table': 'cases'},
             ],
+            'primary_mode': 'manual',
             'primary': {'schema': 'public', 'table': 'payments'},
         })
         workspace_id = saved['workspace']['workspace_id']
@@ -452,7 +453,7 @@ class PostgresWorkspaceIntegrationTests(unittest.TestCase):
     def test_composite_foreign_key_preserves_order_and_requires_complete_projection(self):
         history = {'schema': 'public', 'table': 'status_history'}
         cases = {'schema': 'public', 'table': 'cases'}
-        payload = {'connection': self.settings, 'name': 'Status history', 'primary': history}
+        payload = {'connection': self.settings, 'name': 'Status history', 'primary_mode': 'manual', 'primary': history}
         complete = self.request('POST', '/api/postgres/workspaces', 201, json={
             **payload, 'tables': [history, cases],
         })['workspace']['workspace_id']

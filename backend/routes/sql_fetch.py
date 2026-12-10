@@ -47,6 +47,8 @@ def _postgres_response(operation, *args, status=200):
         result = {'error': {'code': error.code, 'message': str(error)}}
         if error.readiness:
             result['governance_readiness'] = error.readiness
+        if error.recommendation is not None:
+            result['primary_recommendation'] = error.recommendation
         return jsonify(result), error.status
     except (OSError, sqlite3.Error, WorkspaceContextError):
         return jsonify({'error': {'code': 'postgres_storage_unavailable',

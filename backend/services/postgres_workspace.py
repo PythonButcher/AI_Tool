@@ -15,7 +15,7 @@ from psycopg.rows import dict_row
 from backend.repositories.source_workspace_repository import delete_saved_postgres_model, get_source, get_workspace
 from backend.services.data_catalog_lineage import evaluate_dataset_readiness, is_blocked
 from backend.services.dataset_context import load_datahub_dataset, safe_json_records
-from backend.services.semantic_grain import infer_primary_source
+from backend.services.primary_table_inference import ModelLink, ModelTable, qualified, recommend_primary_table
 from backend.services.semantic_model import infer_semantic_model_from_dataframe
 from backend.services.workspace_context import build_analysis_context, register_managed_postgres_workspace
 from backend.utils.global_state import set_governance_state, set_semantic_model, set_uploaded_df
@@ -29,11 +29,12 @@ MAX_BYTES = 32 * 1024 * 1024
 
 
 class PostgresWorkspaceError(ValueError):
-    def __init__(self, code, message, status=400, readiness=None):
+    def __init__(self, code, message, status=400, readiness=None, *, recommendation=None):
         super().__init__(message)
         self.code = code
         self.status = status
         self.readiness = readiness
+        self.recommendation = recommendation
 
 
 def _invalid(message):
@@ -142,10 +143,11 @@ def discover_tables(settings):
 
 
 def _selected_foreign_keys(connection, tables):
-    """Read ordered foreign key pairs between the selected tables."""
+    """Read ordered foreign key pairs between readable columns of selected tables."""
     selected_tables = sql.SQL(", ").join(sql.SQL("(%s, %s)") for _ in tables)
     rows = connection.execute(sql.SQL(
-        """SELECT fk.conname AS name, ln.nspname AS left_schema, lt.relname AS left_table,
+        """SELECT fk.conname AS name, fk.convalidated AS validated,
+                  ln.nspname AS left_schema, lt.relname AS left_table,
                   rn.nspname AS right_schema, rt.relname AS right_table,
                   array_agg(lc.attname ORDER BY key.position) AS left_fields,
                   array_agg(rc.attname ORDER BY key.position) AS right_fields
@@ -159,7 +161,9 @@ def _selected_foreign_keys(connection, tables):
            JOIN pg_catalog.pg_attribute lc ON lc.attrelid = lt.oid AND lc.attnum = key.left_column
            JOIN pg_catalog.pg_attribute rc ON rc.attrelid = rt.oid AND rc.attnum = key.right_column
            WHERE fk.contype = 'f' AND fk.conparentid = 0 AND (ln.nspname, lt.relname) IN ({})
-           GROUP BY fk.oid, fk.conname, ln.nspname, lt.relname, rn.nspname, rt.relname
+           GROUP BY fk.oid, fk.conname, fk.convalidated, ln.nspname, lt.relname, rn.nspname, rt.relname
+           HAVING bool_and(pg_catalog.has_column_privilege(fk.conrelid, key.left_column, 'SELECT')
+                       AND pg_catalog.has_column_privilege(fk.confrelid, key.right_column, 'SELECT'))
            ORDER BY ln.nspname, lt.relname, fk.conname"""
     ).format(selected_tables), [name for table in tables for name in table]).fetchall()
     foreign_keys = {table: [] for table in tables}
@@ -171,12 +175,40 @@ def _selected_foreign_keys(connection, tables):
         foreign_keys[left].append({
             "constraint_name": row["name"],
             "referenced_table": right,
+            "validated": row["validated"],
             "field_pairs": [
                 {"left_field": local, "right_field": remote}
                 for local, remote in zip(row["left_fields"], row["right_fields"])
             ],
         })
     return foreign_keys
+
+
+def _selected_identity_keys(connection, tables):
+    """Read complete primary and unique constraints on readable columns."""
+    selected = sql.SQL(", ").join(sql.SQL("(%s, %s)") for _ in tables)
+    rows = connection.execute(sql.SQL(
+        """SELECT n.nspname AS schema, c.relname AS table, k.contype AS kind,
+                  array_agg(a.attname ORDER BY key.position) AS fields
+           FROM pg_catalog.pg_constraint k
+           JOIN pg_catalog.pg_class c ON c.oid = k.conrelid
+           JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+           CROSS JOIN LATERAL unnest(k.conkey) WITH ORDINALITY AS key(column_id, position)
+           JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = key.column_id
+           WHERE k.contype IN ('p', 'u') AND (n.nspname, c.relname) IN ({})
+           GROUP BY k.oid, n.nspname, c.relname, k.contype
+           HAVING bool_and(pg_catalog.has_column_privilege(k.conrelid, key.column_id, 'SELECT'))
+           ORDER BY n.nspname, c.relname, k.contype, fields"""
+    ).format(selected), [name for table in tables for name in table]).fetchall()
+    primary, unique = {}, {}
+    for row in rows:
+        identity = row["schema"], row["table"]
+        fields = tuple(row["fields"])
+        if row["kind"] == "p":
+            primary[identity] = fields
+        else:
+            unique.setdefault(identity, []).append(fields)
+    return primary, unique
 
 
 def _table_key(value):
@@ -210,13 +242,18 @@ def _parse_selection(payload):
         ):
             raise _invalid(f"Choose between 1 and {MAX_COLUMNS} distinct columns or use all columns.")
         selected[key] = columns
+    mode = payload.get("primary_mode", "legacy")
+    if "primary_mode" in payload and mode not in ("auto", "manual"):
+        raise _invalid("Primary mode must be auto or manual.")
     primary_override = None
+    if mode == "manual" and "primary" not in payload:
+        raise _invalid("Choose a primary table for manual mode.")
     if "primary" in payload:
         primary = _table_key(payload["primary"])
         if primary not in selected:
             raise _invalid("Choose the primary table from the selected tables.")
         # The existing picker echoes the first selection even in automatic mode.
-        if primary != next(iter(selected)):
+        if mode == "manual" or (mode == "legacy" and primary != next(iter(selected))):
             primary_override = primary
     return name.strip(), selected, primary_override
 
@@ -289,18 +326,6 @@ def _snapshot(connection, table, columns, remaining_rows, remaining_bytes):
             "semantic_model": infer_semantic_model_from_dataframe(frame, dataset_name=table[1], source="postgres_snapshot")}
 
 
-def _infer_primary_table(snapshots, foreign_keys):
-    # Qualified table pairs can contain dots in either identifier.
-    table_ids = {snapshot["table_key"]: json.dumps(snapshot["table_key"]) for snapshot in snapshots}
-    lookups = [
-        {"left_source_id": table_ids[table], "right_source_id": table_ids[key["referenced_table"]],
-         "cardinality": "many_to_one"}
-        for table, keys in foreign_keys.items() for key in keys
-    ]
-    row_counts = {table_ids[snapshot["table_key"]]: len(snapshot["dataframe"]) for snapshot in snapshots}
-    return tuple(json.loads(infer_primary_source(row_counts, lookups)))
-
-
 def import_workspace(payload):
     name, selections, primary_override = _parse_selection(payload)
     config = _connection_config(payload.get("connection"))
@@ -325,6 +350,7 @@ def import_workspace(payload):
             remaining_cells -= count * len(columns)
             remaining_bytes -= len(snapshot["file_bytes"])
         foreign_keys = _selected_foreign_keys(connection, selections) if len(projections) > 1 else {}
+        primary_keys, unique_keys = _selected_identity_keys(connection, selections)
         for snapshot in snapshots:
             table = snapshot["table_key"]
             snapshot["foreign_keys"] = [
@@ -333,11 +359,26 @@ def import_workspace(payload):
                        and pair["right_field"] in projections[key["referenced_table"]]
                        for pair in key["field_pairs"])
             ]
-    primary_table = primary_override or _infer_primary_table(snapshots, foreign_keys)
+    tables = [ModelTable(snapshot["table_key"], snapshot["dataframe"],
+                         primary_keys.get(snapshot["table_key"], ()), tuple(unique_keys.get(snapshot["table_key"], ())))
+              for snapshot in snapshots]
+    links = [
+        ModelLink(table, constraint["referenced_table"],
+                  tuple(pair["left_field"] for pair in constraint["field_pairs"]),
+                  tuple(pair["right_field"] for pair in constraint["field_pairs"]), constraint["validated"])
+        for table, constraints in foreign_keys.items() for constraint in constraints
+    ]
+    recommendation = recommend_primary_table(tables, links)
+    recommended = recommendation["recommended_table"]
+    if primary_override is None and recommended is None:
+        raise PostgresWorkspaceError("postgres_primary_choice_required", "Choose the table whose rows represent your model.",
+                                     409, recommendation=recommendation)
+    primary_table = primary_override or _table_key(recommended)
     primary = next(snapshot for snapshot in snapshots if snapshot["table_key"] == primary_table)
     ordered = [primary, *(snapshot for snapshot in snapshots if snapshot is not primary)]
     registered = register_managed_postgres_workspace(name=name, snapshots=ordered)
-    return _activate(registered, primary["dataframe"], primary["readiness"])
+    return _activate({**registered, "primary_recommendation": recommendation,
+                      "model_primary_table": qualified(primary_table)}, primary["dataframe"], primary["readiness"])
 
 
 def _saved_model_not_found():
