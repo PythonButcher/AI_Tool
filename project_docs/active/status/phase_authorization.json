@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "authorized_work": {
-    "name": "Prepare the PostgreSQL picker handoff",
-    "scope": "Codex lead prepares the bounded picker handoff from the verified import API and source evidence."
+    "name": "Handle malformed picker choice evidence",
+    "scope": "Gemini repairs validation for malformed choice responses within the authorized PostgreSQL picker and focused test files."
   },
   "saved_postgres_model_deletion_checkpoint": {
     "lifecycle_state": "AWAITING USER ACCEPTANCE",
@@ -174,8 +174,8 @@
   "user_implementation_authorization": {
     "approved_by": "User",
     "approved_at": "2026-12-09",
-    "evidence": "Desktop chat directs Codex to research other systems, create the plan, and start a new chat to enhance the engine with 75 new passing tests and a task-specific temporary test folder.",
-    "instruction": "Implement global evidence-based primary-table inference in the new Codex chat and pass all 75 new tests.",
+    "evidence": "Desktop chat authorized Phase 16 backend work. After the independent backend review and a summary of the two-file frontend scope, the user instructed Codex to continue with the Gemini picker handoff.",
+    "instruction": "Implement primary-table inference and verify the backend. Continue with the bounded PostgreSQL picker integration through the user-designated Gemini desktop conversation.",
     "codex_frontend_implementation_authorized": false
   },
   "saved_postgres_model_deletion_authorization": {
@@ -839,11 +839,14 @@
     "tests/test_postgres_workspace.py",
     "tests/test_source_relationships.py",
     "tests/test_relationship_execution.py",
+    "frontend/frontend/src/features/database/DatabaseConnectForm.jsx",
+    "frontend/frontend/src/features/database/DatabaseConnectForm.test.jsx",
     "project_docs/INDEX.md",
     "project_docs/active/primary_table_inference.md",
     "project_docs/active/contracts/postgres_workspace.md",
     "project_docs/active/contracts/multiple_data_source_relationships.md",
     "project_docs/active/ai_hand_off/postgres_primary_table_picker.md",
+    "project_docs/archive/phase16_postgres_primary_table_picker_initial_handoff_2026_12_09.md",
     "project_docs/active/reviews/phase16_primary_table_inference_codex_handoff.md",
     "project_docs/active/active_gate/README.md",
     "project_docs/active/status/project_execution_status.md",

@@ -1,22 +1,22 @@
 # Project Execution Status
 
-## Current Gate: Prepare the PostgreSQL picker handoff
+## Current Gate: Handle malformed picker choice evidence
 
-- **Current Gate**: Prepare the PostgreSQL picker handoff
+- **Current Gate**: Handle malformed picker choice evidence
 - **Roadmap Phase**: Phase 16
 - **Phase State**: `IN PROGRESS`
-- **What This State Means**: The lead Codex chat owns the picker handoff. The import API is ready for integration.
-- **Current Milestone**: Step 1: Prepare the PostgreSQL picker handoff
-- **Automatic Continuation**: `CONTINUE`
-- **Current Owner**: Codex
+- **What This State Means**: Codex reproduced a render error for malformed candidate evidence. Gemini owns the bounded repair in the user-designated desktop conversation.
+- **Current Milestone**: Step 1: Handle malformed picker choice evidence
+- **Automatic Continuation**: `WAIT_FOR_USER`
+- **Current Owner**: Gemini
 - **Backend Readiness**: `backend_contract_ready`
-- **Frontend Readiness**: `backend_contract_ready`
-- **Required Action**: The lead Codex chat uses the active gate to prepare a bounded handoff for automatic selection, explicit manual choice, and HTTP 409 recovery in the picker.
+- **Frontend Readiness**: `frontend_repair_only`
+- **Required Action**: The user starts the Gemini desktop repair handoff and returns its changed files, focused tests, and build evidence to Codex.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
 - **Roadmap**: `project_docs/active/primary_table_inference.md`
-- **Active Handoff**: None
-- **Latest Verification**: All 89 recommendation cases, including 14 review cases, and 51 focused regressions passed on disposable PostgreSQL 17. The backend review covered multi-column lookups, link cardinality, composite keys, column permissions, and subject evidence. Automatic picker requests omit `primary`.
+- **Active Handoff**: `project_docs/active/ai_hand_off/postgres_primary_table_picker.md`
+- **Latest Verification**: Codex reproduced a render failure with a string in `grain_evidence.measure_fields`. The verified backend contract remains ready for integration.
 
 ## Pending Saved PostgreSQL Model Deletion Acceptance
 
