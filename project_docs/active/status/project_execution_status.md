@@ -18,6 +18,10 @@
 - **Active Handoff**: `project_docs/active/ai_hand_off/postgres_primary_table_picker.md`
 - **Latest Verification**: Codex reproduced a render failure with a string in `grain_evidence.measure_fields`. The verified backend contract remains ready for integration.
 
+## PostgreSQL Relationship Engine
+
+The backend primary-table recommendation and relationship execution work is **complete**. All 89 recommendation tests and 51 focused regressions passed on disposable PostgreSQL 17. The court fixture verified that `cases` can be the model primary while payment analyses use payment rows and match direct SQL totals. The picker has a separate acceptance gate.
+
 ## Pending Saved PostgreSQL Model Deletion Acceptance
 
 The saved-model Delete action awaits the user's browser decision. Verification covered 24 backend tests against disposable PostgreSQL 17, four React tests, 31 hook tests, SQLite migration, Python compilation, and the Devstream build. The [PostgreSQL contract](../contracts/postgres_workspace.md) defines the deletion behavior.

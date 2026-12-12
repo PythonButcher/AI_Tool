@@ -160,6 +160,8 @@
     "scope": "Relationship validation, grain selection, execution, metric aggregation, contract and regression tests. Portal ownership remains unchanged."
   },
   "primary_inference_validation": {
+    "lifecycle_state": "COMPLETE",
+    "scope": "PostgreSQL primary-table recommendation and relationship execution verification. The picker has its own acceptance gate.",
     "new_tests_required": 75,
     "required_pass_count": 75,
     "new_tests_collected": 75,
