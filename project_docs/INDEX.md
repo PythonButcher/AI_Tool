@@ -1,16 +1,6 @@
 # Datastream Documentation Map
 
-Give Codex and frontend agents a map, not a 1000 page instruction manual.
-
-This is the top-level routing file. Use it to find the smallest current document needed for the task. Do not scan every Markdown file.
-
-## First Reads
-
-| Order | File | Why |
-| --- | --- | --- |
-| 1 | `project_docs/active/README.md` | Active navigation and scan rules |
-| 2 | `project_docs/active/status/project_execution_status.md` | Short current truth |
-| 3 | `project_docs/active/rules/CODEX_FRONTEND_GUARDRAIL_READ_FIRST.md` | Codex/Antigravity ownership |
+Use this map to find the documentation relevant to the task. [Active documentation](active/README.md) maps product areas, and [execution status](active/status/project_execution_status.md) routes current phase work.
 
 ## Current Work Map
 
@@ -62,12 +52,10 @@ Datastream Hub provides local sign-in and role-based app access. The Reader Work
 | Agent | Owns |
 | --- | --- |
 | Codex | Lead Orchestrator. Owns roadmap, active gates, backend truth and implementation, contracts, tests, architecture, documentation, handoff scope, integration review, and next-owner decisions. |
-| Antigravity | Primary UI implementer by default, working from one bounded Codex-authored handoff at a time. |
+| Frontend implementer | Bounded UI work assigned in current status. |
 | User | Owns product direction and final browser-level acceptance. |
 
-Codex must not edit frontend files unless the user explicitly authorizes Codex frontend edits in the current session.
-
-Codex manages the current gate for the broader Datastream platform and AI Chat. After substantial work, Codex states whether backend work, an Antigravity UI handoff, Codex integration review, or user verification is required next. Do not make the user infer who acts next.
+See [frontend ownership and review](active/rules/CODEX_FRONTEND_GUARDRAIL_READ_FIRST.md) for authorization and handoffs.
 
 ## Do Not Do This
 

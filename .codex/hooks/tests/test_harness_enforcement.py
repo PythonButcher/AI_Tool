@@ -103,6 +103,22 @@ class AuthorizationTests(unittest.TestCase):
         outside = harness_validation.paths_outside_patterns(changed, ["project_docs/active/reviews/**"])
         self.assertEqual(outside, ["backend/service.py"])
 
+    def test_phase_diff_distinguishes_harness_maintenance_from_out_of_scope_work(self) -> None:
+        errors: list[str] = []
+        changed = {"AGENTS.md", "frontend/frontend/src/App.jsx"}
+        with mock.patch.object(harness_validation, "_git_paths", return_value=changed):
+            harness_validation.check_authorized_diff(Path("."), valid_authorization(), errors)
+        self.assertEqual(errors, ["Changed paths exceed allowed_paths: frontend/frontend/src/App.jsx"])
+
+    def test_phase_diff_reports_an_unreadable_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            subprocess.run(["git", "init", "--quiet"], cwd=root, check=True)
+            errors: list[str] = []
+            harness_validation.check_authorized_diff(root, valid_authorization(), errors)
+        self.assertEqual(len(errors), 1)
+        self.assertIn(f"Cannot audit phase diff with git diff --name-only {'a' * 40}", errors[0])
+
     def test_accepted_snapshot_rejects_changed_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -409,6 +425,32 @@ class MutationPolicyTests(unittest.TestCase):
     def test_gemini_file_is_always_protected(self) -> None:
         event = {"tool_name": "Write", "tool_input": {"file_path": "GEMINI.md", "content": "x"}}
         self.assertIn("GEMINI.md", mutation_policy.evaluate_event(event) or "")
+
+    def test_patch_references_are_not_edit_targets(self) -> None:
+        event = {
+            "tool_name": "apply_patch",
+            "tool_input": {"patch": "*** Update File: AGENTS.md\n+Preserve GEMINI.md and frontend/frontend/src/App.jsx."},
+        }
+        with mock.patch.object(mutation_policy, "_authorization", return_value=valid_authorization()) as authorization:
+            self.assertIsNone(mutation_policy.evaluate_event(event))
+        authorization.assert_not_called()
+
+    def test_harness_maintenance_does_not_authorize_a_product_change(self) -> None:
+        event = {
+            "tool_name": "apply_patch",
+            "tool_input": "*** Update File: AGENTS.md\n*** Update File: publishing_portal/src/App.jsx",
+        }
+        with mock.patch.object(mutation_policy, "_authorization", return_value=valid_authorization()):
+            reason = mutation_policy.evaluate_event(event)
+        self.assertIn("frontend mutations are not authorized", reason or "")
+
+    def test_patch_move_checks_destination(self) -> None:
+        event = {"tool_name": "apply_patch", "tool_input": "*** Update File: AGENTS.md\n*** Move to: docs/../GEMINI.md"}
+        self.assertIn("GEMINI.md", mutation_policy.evaluate_event(event) or "")
+
+    def test_python_file_read_is_allowed(self) -> None:
+        event = {"tool_name": "Bash", "tool_input": {"command": "python -c \"print(open('frontend/frontend/src/App.jsx').read())\""}}
+        self.assertIsNone(mutation_policy.evaluate_event(event))
 
 
 class NavigationAndSkillTests(unittest.TestCase):

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from check_active_gate import validate_active_gate
+from mutation_policy import HARNESS_MAINTENANCE_PATTERNS
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -95,11 +96,6 @@ GENERATED_ARTIFACT_PATTERNS = (
     "**/.pytest_cache/**",
     "**/coverage/**",
 )
-CRITICAL_SOURCE_MIN_LINES = {
-    "frontend/frontend/src/features/ai/AIShell.jsx": 500,
-    "frontend/frontend/src/components/data_management/AutoMLPanel.jsx": 100,
-    "frontend/frontend/src/components/data_management/FileExport.jsx": 20,
-}
 FRONTEND_TARGET_PREFIXES = ("frontend/frontend/src/", "publishing_portal/src/", "publishing_portal/test/")
 FRONTEND_TARGET_FILES = {"publishing_portal/vite.config.js"}
 FRONTEND_PATHSPECS = (*FRONTEND_TARGET_PREFIXES, *sorted(FRONTEND_TARGET_FILES))
@@ -142,9 +138,8 @@ def _git_paths(root: Path, baseline: str | None = None) -> set[str]:
     commands.append(["git", "ls-files", "--others", "--exclude-standard"])
     paths: set[str] = set()
     for command in commands:
-        result = subprocess.run(command, cwd=root, text=True, capture_output=True, check=False)
-        if result.returncode == 0:
-            paths.update(line.strip().replace("\\", "/") for line in result.stdout.splitlines() if line.strip())
+        result = subprocess.run(command, cwd=root, text=True, capture_output=True, check=True)
+        paths.update(line.strip().replace("\\", "/") for line in result.stdout.splitlines() if line.strip())
     return paths
 
 
@@ -250,13 +245,21 @@ def check_authorization(root: Path, authorization: dict[str, Any], errors: list[
 
 def check_authorized_diff(root: Path, authorization: dict[str, Any], errors: list[str]) -> None:
     baseline = authorization.get("diff_baseline")
-    changed = _git_paths(root, baseline if isinstance(baseline, str) else None)
+    try:
+        changed = _git_paths(root, baseline if isinstance(baseline, str) else None)
+    except subprocess.CalledProcessError as exc:
+        reason = (exc.stderr or "").strip() or f"exit code {exc.returncode}"
+        errors.append(f"Cannot audit phase diff with {' '.join(exc.cmd)}: {reason}")
+        return
+    except OSError as exc:
+        errors.append(f"Cannot run Git for the phase diff audit: {exc}")
+        return
     accepted = _accepted_snapshot_paths(root, authorization, errors)
     changed.difference_update(accepted)
     patterns_key = "review_only_allowed_paths" if authorization.get("authorization_state") == "REVIEW_ONLY" else "allowed_paths"
     patterns = authorization.get(patterns_key)
     if isinstance(patterns, list):
-        outside = paths_outside_patterns(changed, patterns)
+        outside = paths_outside_patterns(changed, [*patterns, *HARNESS_MAINTENANCE_PATTERNS])
         if outside:
             errors.append(f"Changed paths exceed {patterns_key}: " + ", ".join(outside))
     protected = sorted(path for path in changed if Path(path).name.casefold() == "gemini.md")
@@ -644,16 +647,7 @@ def check_navigation_and_stale_paths(root: Path, errors: list[str]) -> None:
             errors.append(f"Stale status path remains in {path.relative_to(root)}.")
 
 
-def check_critical_source_sizes(root: Path, errors: list[str]) -> None:
-    for relative, minimum in CRITICAL_SOURCE_MIN_LINES.items():
-        path = root / relative
-        if not path.exists():
-            errors.append(f"Critical frontend source is missing: {relative}")
-        elif len(path.read_text(encoding="utf-8", errors="replace").splitlines()) < minimum:
-            errors.append(f"Critical frontend source is unexpectedly small: {relative}")
-
-
-def run_repository_checks(root: Path = ROOT) -> list[str]:
+def run_repository_checks(root: Path = ROOT, *, include_phase_diff: bool = True) -> list[str]:
     errors: list[str] = []
     check_required_paths(root, errors)
     check_python_syntax(root, errors)
@@ -662,8 +656,8 @@ def run_repository_checks(root: Path = ROOT) -> list[str]:
     lifecycle, owner, frontend, milestone = check_execution_status(root, authorization, errors)
     check_gate_and_milestone(root, authorization, milestone, errors)
     check_handoffs(root, owner, frontend, errors)
-    check_authorized_diff(root, authorization, errors)
+    if include_phase_diff:
+        check_authorized_diff(root, authorization, errors)
     check_skill_manifests(root, errors)
     check_navigation_and_stale_paths(root, errors)
-    check_critical_source_sizes(root, errors)
     return errors

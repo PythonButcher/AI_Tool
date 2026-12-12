@@ -4,17 +4,9 @@ Give Codex and frontend agents a map, not a 1000 page instruction manual.
 
 This file is the active navigation hub. If this file conflicts with an archived or completed document, this file wins.
 
-## Read First
+## Find the relevant context
 
-| Step | Read | Why |
-| --- | --- | --- |
-| 1 | `project_docs/active/status/project_execution_status.md` | Short current truth |
-| 2 | `project_docs/active/status/phase_authorization.json` | Canonical implementation authority |
-| 3 | `project_docs/active/rules/DOCUMENTATION_GOVERNANCE.md` | Authority and lifecycle boundaries |
-| 4 | `project_docs/active/rules/CODEX_FRONTEND_GUARDRAIL_READ_FIRST.md` | Ownership boundary |
-| 5 | `project_docs/active/active_gate/README.md` | Current gate and owner |
-| 6 | `project_docs/active/codex_harness_engineering.md` | Run efficiency for substantial Codex work |
-| 7 | `project_docs/active/agent_harness/README.md` | Reusable harness, hooks, and future-project template |
+Use this map to find the area your task touches. For phase or handoff work, start with [execution status](status/project_execution_status.md) and follow its links to the authorization, gate, and relevant contract. For harness work, use the [harness map](agent_harness/README.md).
 
 ## Current Direction
 
@@ -44,7 +36,7 @@ The user accepted the shared dark theme. AI Chat's model routing, layout and con
 | Multiple-source workspace contract | `project_docs/active/contracts/multiple_data_source_workspace.md` | Source, workspace membership, and analysis-context truth |
 | PostgreSQL workspace | `project_docs/active/contracts/postgres_workspace.md` | Database discovery, selected snapshots, and reopening saved models |
 | Multiple-source relationship contract | `project_docs/active/contracts/multiple_data_source_relationships.md` | Relationship persistence, validation, diagnostics, and activation truth |
-| Project active gate | `project_docs/active/active_gate/README.md` | The only active work workspace |
+| Project active gate | `project_docs/active/active_gate/README.md` | Current coordinated phase |
 | Publishing Portal | [Private reports contract](contracts/publishing_portal_reports.md) · [Private table snapshot contract](contracts/publishing_portal_table_snapshot.md) | Private report packages and snapshot compatibility |
 | Saved datasets | `project_docs/active/saved_datasets/README.md` | Named persistence, governed activation, and integration order |
 | Semantic Model Builder | `project_docs/active/semantic_models/README.md` | Dataset-scoped validation, named revisions, and delivery order |
@@ -58,55 +50,9 @@ The user accepted the shared dark theme. AI Chat's model routing, layout and con
 | Reviews | `project_docs/active/reviews/` | Focused review docs |
 | Archive | `project_docs/archive/` | Historical context only |
 
-## Response Clarity Rule
+## Coordination
 
-Rollout plans must be written in plain language. Use short phase names, one purpose at a time, and direct acceptance checks. If a plan mentions a technical concept such as CDD, Decision Map, Dataset Trust, gates, or dashboard state, define it immediately.
-
-## Prompt Goal Format
-
-Every prompt written for Antigravity, Codex in a future session, or another agent must start with `Goal:` and state the standalone outcome. It must then name target files, active docs, exact source or contract fields, acceptance checks, verification commands where relevant, and ownership constraints. Antigravity prompts follow this same format because Antigravity supports goals. Prompts stay forward-looking, directly executable, and free of code blocks.
-
-By default, `Goal:` prompts belong in handoff files under `project_docs/active/ai_hand_off/`, not in the chat final response. The final response should link or name the handoff file so the receiving agent can read it through the auto-handoff flow. Paste the full prompt in chat only when the user explicitly asks for that output.
-
-Codex-owned current goals and gate truth belong only in `project_docs/active/active_gate/README.md`. That README is the sole file permitted under `active_gate/` and must be detailed enough to execute without a companion goal or kickoff file. Active Antigravity UI assignments belong in `project_docs/active/ai_hand_off/`; Antigravity does not create backend work for Codex or own the active gate.
-
-## Active-Gate Rule
-
-The project has one true active workspace: `project_docs/active/active_gate/README.md`. It is the only authoritative gate document; do not create separate goal, kickoff, plan, status, or supporting files inside `active_gate/`. Agents must not infer the next phase from product-area folders, `completed/`, `future/`, archive files, or the mere existence of an old handoff. The project status routes to the active-gate README, and the ranking source must be named there when the gate comes from a council recommendation.
-
-## Repair Handoff Clarity
-
-When Codex finds a frontend-agent implementation is not complete, the active handoff must make the repair obvious. Put `REPAIR REQUIRED` near the top, name the exact source-level blocker in a short `Repair Blocker` section, and state the exact target files and acceptance checks. Do not bury the issue inside general goal text. The receiving agent should be able to open the handoff and immediately see what is wrong, where to fix it, and how to prove the repair.
-
-## Orchestration Rule
-
-For the overall project, Codex must facilitate, not only complete isolated work items. Every wrap-up for backend work must say the current gate in plain language: complete end to end, blocked, or ready for frontend.
-
-Codex facilitates the project, owns the active markdown truth, implements or verifies backend work, and decides when a frontend gap is ready for Antigravity. Antigravity implements only the current bounded UI handoff, then returns source and verification evidence for Codex review. Do not leave the user to decide which agent acts next.
-
-Do not create an Antigravity handoff until Codex has confirmed a concrete frontend gap or the user explicitly asks for frontend work. Backend-only completion should be recorded as backend-only completion, not phase completion.
-
-When Codex determines Antigravity needs UI work, Codex must create or update a handoff file containing the clean `Goal:` prompt. The user should not have to copy a prompt from chat into another agent. Each handoff must distinguish non-negotiable contract and acceptance requirements from the presentation choices Antigravity may make creatively.
-
-Antigravity frontend reviews must stay lightweight unless the user asks for deeper verification. Codex should use the active handoff, targeted source review, focused diff, and contract evidence before running expensive tools. A source-level blocker is enough to call `Not complete`; do not keep spending tokens on builds, browser automation, or broad scans after the blocker is clear.
-
-Frontend builds are for inconclusive source review, missing or questionable Antigravity build evidence, likely syntax/import failures, or explicit user requests. Browser/E2E checks are not the default review path; use them only when the gate depends on visible behavior and cheaper evidence is clean or insufficient.
-
-Before starting, handing off, or closing a numbered roadmap phase, run `python .codex/hooks/agent_harness_check.py`. Status declares one roadmap phase in its own field, while the current gate uses a plain descriptive name. Never combine `Phase N / Slice N`. The documentation-governance check rejects a complete brief still kept in the current path, completed reference files under `current/`, ambiguous combined numbering, and active work without a declared roadmap phase. The explicit idle state `Awaiting User Epic Goal` is allowed so the user can author the next gate without inherited agent scope. Use the `project-doc-governance` skill to repair any reported issue before continuing.
-
-## Browser Acceptance Control
-
-The user exclusively controls browser-level acceptance. Codex must not launch, navigate, automate, upload through, export from, or claim browser verification unless the user explicitly requests that specific browser action. Any browser checklist or acceptance discussion stays in chat. Never create, update, retain, or link a project goal, handoff, checklist, prompt, or other file for user browser acceptance.
-
-## Status File Discipline
-
-The active status file is for current truth, the current gate, and the latest verified fact. It is not an implementation diary. When a phase is fully closed and verified, move detailed work notes to `project_docs/archive/` and leave a short archive pointer in active status.
-
-## Phase Wrap-Up Rule
-
-When Codex wraps up a project phase or clears a phase gate, Codex must replace `project_docs/active/active_gate/README.md` with the next clean, standalone `Goal:` when Codex remains the owner, or create a handoff file when another agent owns the next work. The new active-gate README must not recap prior phases, review history, implementation history, or who approved earlier work. It may include only the minimum prerequisite state needed to start safely, then define the current target, contract, acceptance, boundaries, verification, owner, and control return.
-
-Before sending a final response after substantial project work, Codex must run this stop check: did this response clear a backend gate, clear a frontend gate, wrap a project phase, mark a goal complete, or identify Antigravity as the next owner? If yes and a forward-looking prompt is required, store it in a handoff file and reference that file in the final response. A status summary without the required handoff file reference is incomplete.
+[Documentation governance](rules/DOCUMENTATION_GOVERNANCE.md) defines phase records and when to update them. Follow [frontend ownership and review](rules/CODEX_FRONTEND_GUARDRAIL_READ_FIRST.md) for handoffs. The user owns browser acceptance and discusses it in chat. Request explicit authorization before using browser tools for this project.
 
 ## Current Active File
 
