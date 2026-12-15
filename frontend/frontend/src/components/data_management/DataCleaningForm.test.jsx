@@ -161,3 +161,381 @@ describe('DataCleaningForm ML Studio integration', () => {
       { ...fields, source_fingerprint: 'sha256:orders', request_id: expect.any(String) }, { signal: expect.anything() });
   });
 });
+
+describe('DataCleaningForm multi-table PostgreSQL Power Query', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  const multiWorkspace = {
+    workspace_id: 'ws-court-1',
+    version: 3,
+    workspace_kind: 'postgres',
+    primary_source_id: 'src-cases',
+    sources: [
+      { source_id: 'src-cases', alias: 'cases', role: 'primary' },
+      { source_id: 'src-status', alias: 'case_status', role: 'lookup' },
+      { source_id: 'src-payments', alias: 'payments', role: 'lookup' },
+    ],
+  };
+
+  const multiCapabilities = {
+    refine: true,
+    save_kind: 'model',
+    refine_mode: 'multi_table',
+    refine_unavailable_reason: null,
+    refine_members: [
+      {
+        source_id: 'src-cases',
+        name: 'court.cases',
+        qualified_name: 'court.cases',
+        schema_name: 'court',
+        table_name: 'cases',
+        alias: 'cases',
+        role: 'primary',
+        source_kind: 'sql',
+        row_count: 4,
+        column_count: 3,
+        eligible: true,
+        unavailable_code: null,
+        unavailable_reason: null,
+      },
+      {
+        source_id: 'src-status',
+        name: 'court.case_status',
+        qualified_name: 'court.case_status',
+        schema_name: 'court',
+        table_name: 'case_status',
+        alias: 'case_status',
+        role: 'lookup',
+        source_kind: 'sql',
+        row_count: 20,
+        column_count: 2,
+        eligible: false,
+        unavailable_code: 'source_unavailable',
+        unavailable_reason: 'Snapshot missing',
+      },
+      {
+        source_id: 'src-payments',
+        name: 'court.payments',
+        qualified_name: 'court.payments',
+        schema_name: 'court',
+        table_name: 'payments',
+        alias: 'payments',
+        role: 'lookup',
+        source_kind: 'sql',
+        row_count: 5,
+        column_count: 4,
+        eligible: true,
+        unavailable_code: null,
+        unavailable_reason: null,
+      },
+    ],
+  };
+
+  const casesBaseline = {
+    workspace_id: 'ws-court-1',
+    workspace_version: 3,
+    target: multiCapabilities.refine_members[0],
+    preview: [{ case_id: 1, status_id: 1, caption: 'A' }],
+    row_count: 4,
+    schema: [{ name: 'case_id' }, { name: 'status_id' }, { name: 'caption' }],
+    source_fingerprint: 'sha256:cases-fp',
+    dependency_impact: { status: 'ok', blocking: false, relationships: [], business_objects: [], metrics: [], warnings: [], errors: [] },
+  };
+
+  const paymentsBaseline = {
+    workspace_id: 'ws-court-1',
+    workspace_version: 3,
+    target: multiCapabilities.refine_members[2],
+    preview: [{ payment_id: 1, case_id: 1, amount: 10, note: '  wire  ' }],
+    row_count: 5,
+    schema: [{ name: 'payment_id' }, { name: 'case_id' }, { name: 'amount' }, { name: 'note' }],
+    source_fingerprint: 'sha256:payments-fp',
+    dependency_impact: { status: 'ok', blocking: false, relationships: [], business_objects: [], metrics: [], warnings: [], errors: [] },
+  };
+
+  const renderMulti = (props = {}) => render(
+    <DataContext.Provider
+      value={{
+        uploadedData: { source: { name: 'court.cases' } },
+        fullData: [{ 'cases.case_id': 1, 'payments.amount': 10 }],
+        cleanedData: [{ 'cases.case_id': 1, 'payments.amount': 10 }],
+        setCleanedData: jest.fn(),
+        setSemanticModel: jest.fn(),
+        refreshSemanticModelFromDataset: jest.fn(),
+      }}
+    >
+      <HelpOverlayProvider>
+        <DataCleaningForm
+          embedded
+          visible
+          workingDatasetName="Court Model"
+          workingWorkspace={multiWorkspace}
+          workspaceCapabilities={multiCapabilities}
+          onWorkingRefine={jest.fn()}
+          {...props}
+        />
+      </HelpOverlayProvider>
+    </DataContext.Provider>
+  );
+
+  it('defaults to the eligible primary, shows qualified names and unavailable reasons, and swaps fields/rows when switching tables', async () => {
+    axios.post.mockImplementation(async (url, payload) => {
+      if (payload.source_id === 'src-cases' && payload.steps.length === 0) return { data: casesBaseline };
+      if (payload.source_id === 'src-payments' && payload.steps.length === 0) return { data: paymentsBaseline };
+      throw new Error(`Unexpected call: ${url} ${JSON.stringify(payload)}`);
+    });
+
+    renderMulti();
+
+    const picker = screen.getByRole('combobox', { name: 'Target table' });
+    expect(picker).toHaveValue('src-cases');
+    expect(screen.getByRole('option', { name: 'court.cases (Primary)' })).toBeEnabled();
+    expect(screen.getByRole('option', { name: 'court.payments (Lookup)' })).toBeEnabled();
+    expect(screen.getByRole('option', { name: 'court.case_status (Lookup — Unavailable)' })).toBeDisabled();
+    expect(screen.getByText(/Snapshot missing/)).toBeVisible();
+
+    const casesTable = within(await screen.findByRole('table', { name: 'Current data — court.cases' }));
+    expect(casesTable.getByRole('columnheader', { name: 'caption' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Preview court.cases' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Apply to court.cases' })).toBeVisible();
+
+    fireEvent.change(picker, { target: { value: 'src-payments' } });
+
+    const paymentsTable = within(await screen.findByRole('table', { name: 'Current data — court.payments' }));
+    expect(paymentsTable.getByRole('columnheader', { name: 'payment_id' })).toBeVisible();
+    expect(paymentsTable.getByRole('columnheader', { name: 'note' })).toBeVisible();
+    expect(paymentsTable.queryByRole('columnheader', { name: 'caption' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Preview court.payments' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Apply to court.payments' })).toBeVisible();
+  });
+
+  it('prompts to keep or discard unapplied steps when switching tables and restores kept drafts on return', async () => {
+    axios.post.mockImplementation(async (_url, payload) => ({
+      data: payload.source_id === 'src-payments' ? paymentsBaseline : casesBaseline,
+    }));
+
+    renderMulti();
+    await screen.findByRole('table', { name: 'Current data — court.cases' });
+
+    fireEvent.click(screen.getByRole('button', { name: /Trim Whitespace/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Step' }));
+    expect(screen.getByText('Trim Whitespace', { selector: '.step-name' })).toBeVisible();
+
+    const picker = screen.getByRole('combobox', { name: 'Target table' });
+    fireEvent.change(picker, { target: { value: 'src-payments' } });
+    expect(screen.getByRole('region', { name: 'Unapplied steps confirmation' })).toHaveTextContent(/1 unapplied step for court\.cases/);
+
+    // Keep steps and switch to payments
+    fireEvent.click(screen.getByRole('button', { name: /Keep steps & switch/i }));
+    await screen.findByRole('table', { name: 'Current data — court.payments' });
+    expect(screen.getByText('No steps yet.')).toBeVisible();
+
+    // Switch back to cases: kept step is restored
+    fireEvent.change(picker, { target: { value: 'src-cases' } });
+    await screen.findByRole('table', { name: 'Current data — court.cases' });
+    expect(screen.getByText('Trim Whitespace', { selector: '.step-name' })).toBeVisible();
+
+    // Now discard steps when switching to payments
+    fireEvent.change(picker, { target: { value: 'src-payments' } });
+    fireEvent.click(screen.getByRole('button', { name: /Discard steps & switch/i }));
+    await screen.findByRole('table', { name: 'Current data — court.payments' });
+    fireEvent.change(picker, { target: { value: 'src-cases' } });
+    await screen.findByRole('table', { name: 'Current data — court.cases' });
+    expect(screen.getByText('No steps yet.')).toBeVisible();
+  });
+
+  it('aborts and ignores stale responses when switching target tables during a pending request or after unmount', async () => {
+    let resolveStaleCases;
+    let casesSignal;
+    axios.post.mockImplementation((_url, payload, options) => {
+      if (payload.source_id === 'src-cases') {
+        casesSignal = options?.signal;
+        return new Promise((resolve) => {
+          resolveStaleCases = resolve;
+        });
+      }
+      if (payload.source_id === 'src-payments') {
+        return Promise.resolve({ data: paymentsBaseline });
+      }
+      return Promise.reject(new Error('unexpected'));
+    });
+
+    const { unmount } = renderMulti();
+    expect(screen.getByText('Loading court.cases…')).toBeVisible();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Target table' }), {
+      target: { value: 'src-payments' },
+    });
+    expect(casesSignal.aborted).toBe(true);
+    await screen.findByRole('table', { name: 'Current data — court.payments' });
+
+    // Even if the stale cases promise settles late, payments table remains intact.
+    resolveStaleCases({ data: casesBaseline });
+    await waitFor(() => {
+      expect(screen.getByRole('table', { name: 'Current data — court.payments' })).toBeVisible();
+    });
+    expect(screen.queryByRole('columnheader', { name: 'caption' })).not.toBeInTheDocument();
+
+    // Unmount while another request is pending causes clean abort with no state errors.
+    let resolveUnmount;
+    axios.post.mockImplementationOnce((_url, _payload, options) => new Promise((resolve) => {
+      resolveUnmount = { resolve, signal: options?.signal };
+    }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Target table' }), {
+      target: { value: 'src-cases' },
+    });
+    unmount();
+    expect(resolveUnmount.signal.aborted).toBe(true);
+    resolveUnmount.resolve({ data: casesBaseline });
+  });
+
+  it('shows inline dependency conflicts, prevents duplicate Apply clicks, and reuses request_id on explicit retry', async () => {
+    let resolveApply;
+    let applyCalls = 0;
+    const onWorkingRefine = jest.fn();
+
+    axios.post.mockImplementation((url, payload) => {
+      if (url.endsWith('/refine-preview') && payload.steps.length === 0) {
+        return Promise.resolve({ data: paymentsBaseline });
+      }
+      if (url.endsWith('/refine-working')) {
+        applyCalls += 1;
+        if (applyCalls === 1) {
+          return new Promise((resolve, reject) => {
+            resolveApply = { resolve, reject };
+          });
+        }
+        if (applyCalls === 2) {
+          return Promise.resolve({
+            data: {
+              workspace: { ...multiWorkspace, workspace_id: 'ws-court-2', version: 1 },
+              source: { source_id: 'src-cases', name: 'court.cases' },
+              prepared_source_id: 'src-payments-2',
+              analysis_context: { workspace_id: 'ws-court-2', workspace_version: 1 },
+              full_data: [{ 'payments.amount': 10 }],
+            },
+          });
+        }
+      }
+      throw new Error(`Unexpected call: ${url}`);
+    });
+
+    renderMulti({ initialTargetSourceId: 'src-payments', onWorkingRefine });
+    await screen.findByRole('table', { name: 'Current data — court.payments' });
+
+    fireEvent.click(screen.getByRole('button', { name: /Trim Whitespace/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Step' }));
+
+    const applyBtn = screen.getByRole('button', { name: 'Apply to court.payments' });
+    fireEvent.click(applyBtn);
+    // Duplicate click while pending must not issue a second request.
+    fireEvent.click(applyBtn);
+    expect(applyCalls).toBe(1);
+
+    const firstApplyPayload = axios.post.mock.calls.find(([url]) => url.endsWith('/refine-working'))[1];
+    expect(firstApplyPayload.source_id).toBe('src-payments');
+    expect(firstApplyPayload.source_fingerprint).toBe('sha256:payments-fp');
+
+    // Simulate a 409 dependency conflict response naming the affected relationship.
+    resolveApply.reject({
+      response: {
+        data: {
+          error: {
+            code: 'refine_relationship_conflict',
+            message: 'Relationship court.payments -> court.cases (rel-pay-cases): Missing field case_id.',
+            relationship_ids: ['rel-pay-cases'],
+            dependencies: [
+              {
+                kind: 'relationship',
+                id: 'rel-pay-cases',
+                name: 'court.payments -> court.cases (case_id = case_id)',
+                code: 'relationship_field_missing',
+                message: 'Relationship court.payments -> court.cases (rel-pay-cases): Missing field case_id.',
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/rel-pay-cases/);
+    expect(alert).toHaveTextContent(/court\.payments -> court\.cases/);
+
+    // Explicit Retry Apply reuses the exact same request_id and succeeds.
+    fireEvent.click(screen.getByRole('button', { name: 'Retry Apply' }));
+    await waitFor(() => expect(onWorkingRefine).toHaveBeenCalledTimes(1));
+    const retryPayload = axios.post.mock.calls
+      .filter(([url]) => url.endsWith('/refine-working'))[1][1];
+    expect(retryPayload.request_id).toBe(firstApplyPayload.request_id);
+  });
+
+  it('rebinds to the newly prepared lookup table after Apply updates workspace identity', async () => {
+    const updatedWorkspace = {
+      ...multiWorkspace,
+      workspace_id: 'ws-court-2',
+      version: 1,
+      sources: [
+        { source_id: 'src-cases', alias: 'cases', role: 'primary' },
+        { source_id: 'src-status', alias: 'case_status', role: 'lookup' },
+        { source_id: 'src-payments-2', alias: 'payments', role: 'lookup' },
+      ],
+    };
+    const updatedCapabilities = {
+      ...multiCapabilities,
+      refine_members: multiCapabilities.refine_members.map((member) =>
+        member.source_id === 'src-payments'
+          ? { ...member, source_id: 'src-payments-2' }
+          : member
+      ),
+    };
+    axios.post.mockImplementation(async (_url, payload) => {
+      if (payload.source_id === 'src-payments-2') {
+        return {
+          data: {
+            ...paymentsBaseline,
+            workspace_id: 'ws-court-2',
+            workspace_version: 1,
+            preview: [{ payment_id: 1, case_id: 1, amount: 10, note: 'WIRE' }],
+            source_fingerprint: 'sha256:payments-2-fp',
+          },
+        };
+      }
+      return { data: paymentsBaseline };
+    });
+
+    const { rerender } = renderMulti({ initialTargetSourceId: 'src-payments' });
+    await screen.findByRole('table', { name: 'Current data — court.payments' });
+
+    rerender(
+      <DataContext.Provider
+        value={{
+          uploadedData: { source: { name: 'court.cases' } },
+          fullData: [{ 'cases.case_id': 1, 'payments.note': 'WIRE' }],
+          cleanedData: [{ 'cases.case_id': 1, 'payments.note': 'WIRE' }],
+          setCleanedData: jest.fn(),
+          setSemanticModel: jest.fn(),
+          refreshSemanticModelFromDataset: jest.fn(),
+        }}
+      >
+        <HelpOverlayProvider>
+          <DataCleaningForm
+            embedded
+            visible
+            workingDatasetName="Court Model"
+            workingWorkspace={updatedWorkspace}
+            workspaceCapabilities={updatedCapabilities}
+            initialTargetSourceId="src-payments-2"
+            onWorkingRefine={jest.fn()}
+          />
+        </HelpOverlayProvider>
+      </DataContext.Provider>
+    );
+
+    expect(screen.getByRole('combobox', { name: 'Target table' })).toHaveValue('src-payments-2');
+    const updatedTable = within(await screen.findByRole('table', { name: 'Current data — court.payments' }));
+    expect(updatedTable.getByRole('cell', { name: 'WIRE' })).toBeVisible();
+  });
+});

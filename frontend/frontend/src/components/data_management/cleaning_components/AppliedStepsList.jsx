@@ -1,10 +1,12 @@
 import React from 'react';
 import { FaEdit, FaTrash } from 'react-icons/fa';
 
-const AppliedStepsList = ({ steps, editingId, onEditStep, onDeleteStep, onMoveStep }) => {
+const AppliedStepsList = ({ steps, editingId, onEditStep, onDeleteStep, onMoveStep, targetLabel = null }) => {
   return (
     <div className="applied-steps-panel">
-      <div className="panel-header">Applied Steps</div>
+      <div className="panel-header">
+        {targetLabel ? `Applied Steps · ${targetLabel}` : 'Applied Steps'}
+      </div>
       <div className="steps-list">
         {steps.length === 0 && <div className="muted-text">No steps yet.</div>}
         {steps.map((step, idx) => (

@@ -2,19 +2,24 @@ import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, us
 import {
   FaArrowLeft, FaBookmark, FaChartBar, FaChartLine, FaChevronDown,
   FaCode, FaColumns, FaCopy, FaDatabase, FaDownload,
-  FaCompress, FaEllipsisH, FaExpand, FaFilePdf, FaFolderOpen, FaHashtag, FaHeading, FaHistory, FaLayerGroup,
+  FaCompress, FaEllipsisH, FaExpand, FaFileExport, FaFilePdf, FaFolderOpen, FaHistory, FaLayerGroup,
   FaPalette, FaPlay, FaPlus, FaPrint, FaRedo, FaRobot, FaSearch,
-  FaSlidersH, FaStickyNote, FaSyncAlt, FaTable, FaThLarge, FaThumbtack, FaTimes, FaTrash, FaUndo, FaUpload,
+  FaSlidersH, FaSyncAlt, FaTable, FaThLarge, FaThumbtack, FaTimes, FaTrash, FaUndo,
 } from 'react-icons/fa';
+import { UploadGlyph } from '../../components/layout/ModernActionIcons';
 import { DataContext, normalizeDatasetRows, useActiveDataset, useSemanticModel } from '../../context/DataContext';
 import { useWindowContext } from '../../context/WindowContext';
+import { useDatastreamAccount } from '../../components/layout/DatastreamAccount';
+import ReportPublishDialog from '../publishing/ReportPublishDialog';
 import AnalyticsBuilder from './AnalyticsBuilder';
 import AnalyticsDashboard, { AnalyticsDashboardFilters } from './AnalyticsDashboard';
+import AnalyticsDashboardVisualDialog from './AnalyticsDashboardVisualDialog';
 import AnalyticsResult from './AnalyticsResult';
 import AnalyticsAppearance from './AnalyticsAppearance';
 import AnalyticsChangeExplorer from './AnalyticsChangeExplorer';
-import { API, analyzeMetricChange, defaultAnalysis, download, filtersForTile, inlineIdentity, overviewTiles, queryAnalytics, querySignature, sourceKey, tableCsv, withDashboardFilters } from './analyticsModel';
+import { API, analyzeMetricChange, dashboardTileQuery, defaultAnalysis, download, executionQuery, filtersForTile, inlineIdentity, overviewTiles, queryAnalytics, querySignature, sourceKey, tableCsv, withDashboardFilters } from './analyticsModel';
 import { checkpoint, clone, copyDashboard, emptyDashboard, importCollection, newId } from './analyticsStorage';
+import useAnalyticsMetadata from './useAnalyticsMetadata';
 import './AnalyticsShell.css';
 
 const TOOLS = [
@@ -30,6 +35,7 @@ const TOOL_DIRECTORY = { id: 'all', label: 'Analytics tools', icon: FaLayerGroup
 
 export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiChart, workingDatasetName }) {
   const { analyticsWorkspace: workspace, updateAnalyticsWorkspace: commit, analyticsStorage } = useWindowContext();
+  const account = useDatastreamAccount();
   const activeDataset = useActiveDataset();
   const model = useSemanticModel();
   const { analysisContext } = useContext(DataContext);
@@ -46,9 +52,10 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
   const [draft, setDraft] = useState(() => clone(workspace.drafts.current?.config || saved?.config || defaultAnalysis(defaultSource)));
   const [result, setResult] = useState(() => workspace.drafts.current?.result || saved?.result || null);
   const [resultConfig, setResultConfig] = useState(() => workspace.drafts.current?.resultConfig || saved?.config || null);
+  const [resultAttachments, setResultAttachments] = useState(null);
+  const [publishOpen, setPublishOpen] = useState(false);
   const [dirty, setDirty] = useState(!!workspace.drafts.current);
   const [origin, setOrigin] = useState(workspace.drafts.current?.origin || null);
-  const [metadata, setMetadata] = useState(null);
   const [sources, setSources] = useState([]);
   const [status, setStatus] = useState('idle');
   const [error, setError] = useState('');
@@ -62,6 +69,9 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
   const [focus, setFocus] = useState(false);
   const [dense, setDense] = useState(false);
   const [selectedTile, setSelectedTile] = useState(null);
+  const [addedVisualId, setAddedVisualId] = useState(null);
+  const [visualAction, setVisualAction] = useState(null);
+  const pendingVisual = useRef(null);
   const [targetBoard, setTargetBoard] = useState(workspace.activeDashboardId);
   const [history, setHistory] = useState({ past: [], future: [] });
   const [boardHistory, setBoardHistory] = useState({ past: [], future: [] });
@@ -83,13 +93,16 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
   const dashboardFiltersRef = useRef(null);
   const board = workspace.dashboards.find(d => d.state.id === workspace.activeDashboardId);
   const mode = workspace.lastView;
+  const openVisualAction = mode === 'dashboards' && visualAction?.boardId === board.state.id ? visualAction : null;
+  const hasPendingVisual = !!pendingVisual.current && !!analyticsStorage.pending?.dashboards.some(value =>
+    value.state.id === pendingVisual.current.boardId && value.items.some(item => item.id === pendingVisual.current.id));
   const allSources = useMemo(() => [defaultSource, ...sources].filter(Boolean), [defaultSource, sources]);
   const dashboardSource = board.state.analyticsSource || defaultSource;
   const selectedSource = mode === 'explore' ? draft.source : dashboardSource;
   const attachments = useMemo(() => ({ rows, inlineId, model }), [rows, inlineId, model]);
   const sourceSignature = selectedSource ? JSON.stringify(selectedSource) : '';
-  const sourceMetadata = metadata?.signature === sourceSignature && metadata.attachments === attachments ? metadata : null;
-  const fields = sourceMetadata?.fields || [];
+  const sourceMetadata = useAnalyticsMetadata(selectedSource, attachments);
+  const fields = useMemo(() => sourceMetadata?.fields || [], [sourceMetadata?.fields]);
   const metrics = sourceMetadata?.metrics || [];
   const resetComposer = useCallback((replaceDefaultValue = false) => {
     setComposerSession(previous => ({ id: previous.id + 1, replaceDefaultValue }));
@@ -138,6 +151,10 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
   }, [cancel]);
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => { setBoardHistory({ past: [], future: [] }); setSelectedTile(null); }, [workspace.activeDashboardId]);
+  useEffect(() => { setVisualAction(null); }, [mode, workspace.activeDashboardId]);
+  useLayoutEffect(() => {
+    if (addedVisualId) shellRef.current?.querySelector(`[data-analytics-tile="${addedVisualId}"]`)?.focus();
+  }, [addedVisualId]);
   useEffect(() => { if (!workspace.dashboards.some(b => b.state.id === targetBoard)) setTargetBoard(workspace.activeDashboardId); }, [workspace.dashboards, workspace.activeDashboardId, targetBoard]);
   useEffect(() => { cancel(); }, [inlineId, cancel]);
   useEffect(() => () => { if (draftSnapshot.current) commit(next => preserveDraft(next)); }, [commit, preserveDraft]);
@@ -147,7 +164,7 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
     if (commit(next => ({ ...preserveDraft(next, true), pendingAction: null, activeAnalysisId: null, lastView: 'explore' }))) {
       resetComposer(!action.view || action.view === 'bar');
       cancel(); setDraft({ ...defaultAnalysis(action.source || defaultSource), view: action.view || 'bar' });
-      setResult(null); setResultConfig(null); setDirty(true); setOrigin(null);
+      setResult(null); setResultConfig(null); setResultAttachments(null); setDirty(true); setOrigin(null);
     }
   }, [workspace.pendingAction, commit, preserveDraft, defaultSource, cancel, resetComposer]);
   useEffect(() => {
@@ -160,15 +177,6 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
   useEffect(() => {
     if (!draft.source && defaultSource) setDraft(previous => ({ ...previous, source: defaultSource }));
   }, [defaultSource, draft.source]);
-  useEffect(() => {
-    if (!sourceSignature) return undefined;
-    const source = JSON.parse(sourceSignature);
-    const controller = new AbortController();
-    queryAnalytics(defaultAnalysis(source), attachments, { signal: controller.signal, metadataOnly: true }).then(data => {
-      if (!controller.signal.aborted) setMetadata({ signature: sourceSignature, attachments, fields: data.fields, metrics: data.metrics });
-    }).catch(failure => { if (!controller.signal.aborted) setMetadata({ signature: sourceSignature, attachments, error: failure.message }); });
-    return () => controller.abort();
-  }, [sourceSignature, attachments]);
   useEffect(() => {
     const dismiss = event => {
       if (switcherRef.current?.open && !switcherRef.current.contains(event.target)) {
@@ -186,11 +194,13 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
   const run = async () => {
     if (draftRef.current.requiresSourceReview) { setError('Select and confirm the imported dataset before running.'); return; }
     cancel(); const id = ++sequence.current; const controller = new AbortController(); request.current = controller;
-    const config = clone(draftRef.current); setStatus('loading'); setError('');
+    const config = clone(draftRef.current);
+    const capturedAttachments = { rows: attachments.rows, inlineId: attachments.inlineId, model: attachments.model };
+    setStatus('loading'); setError('');
     try {
-      const data = await queryAnalytics(config, attachments, { signal: controller.signal });
+      const data = await queryAnalytics(config, capturedAttachments, { signal: controller.signal });
       if (id !== sequence.current || controller.signal.aborted) return;
-      setResult(data); setResultConfig(config); setStatus('ready'); setDirty(true);
+      setResult(data); setResultConfig(config); setResultAttachments(capturedAttachments); setStatus('ready'); setDirty(true);
     } catch (failure) { if (!controller.signal.aborted && id === sequence.current) { setError(failure.message); setStatus('error'); } }
   };
   const remember = (next, id) => ({ ...next, recent: [id, ...(next.recent || []).filter(v => v !== id)].slice(0, 30) });
@@ -202,17 +212,47 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
   const openAnalysis = analysis => {
     if (!commit(next => remember({ ...preserveDraft(next, true), lastView: 'explore', activeAnalysisId: analysis.id }, analysis.id))) return;
     resetComposer();
-    cancel(); setDraft({ ...clone(analysis.config), requiresSourceReview: !!analysis.requiresSourceReview }); setResult(analysis.result || null); setResultConfig(analysis.config); setDirty(false); setOrigin(null); setHistory({ past: [], future: [] });
+    cancel(); setDraft({ ...clone(analysis.config), requiresSourceReview: !!analysis.requiresSourceReview }); setResult(analysis.result || null); setResultConfig(analysis.config); setResultAttachments(null); setDirty(false); setOrigin(null); setHistory({ past: [], future: [] });
     if (analysis.requiresSourceReview) setError('Review the imported source and select a dataset before running.');
   };
-  const startAnalysis = (view = 'bar', title, starter) => {
+  const startDraft = (config, { replaceDefaultValue = false, hasEdits = false } = {}) => {
     if (!commit(next => ({ ...preserveDraft(next, true), lastView: 'explore', activeAnalysisId: null }))) return false;
-    resetComposer(!starter && !title && view === 'bar');
+    resetComposer(replaceDefaultValue);
     cancel();
-    setDraft(starter || { ...defaultAnalysis(selectedSource), view, ...(title ? { title } : {}) });
-    setResult(null); setResultConfig(null); setDirty(!!(starter || title)); setOrigin(null); setHistory({ past: [], future: [] }); setDrillHistory([]); setError('');
-    if (mode === 'dashboards') setTargetBoard(board.state.id);
+    setDraft(config);
+    setResult(null);
+    setResultConfig(null);
+    setResultAttachments(null);
+    setDirty(hasEdits);
+    setOrigin(null);
+    setHistory({ past: [], future: [] });
+    setDrillHistory([]);
+    setError('');
     return true;
+  };
+  const startAnalysis = (view = 'bar', title, starter) => {
+    const config = starter || { ...defaultAnalysis(selectedSource), view, ...(title ? { title } : {}) };
+    const started = startDraft(config, {
+      replaceDefaultValue: !starter && !title && view === 'bar',
+      hasEdits: !!(starter || title),
+    });
+    if (started && mode === 'dashboards') setTargetBoard(board.state.id);
+    return started;
+  };
+  const resetAnalytics = () => {
+    if (!startDraft(defaultAnalysis(defaultSource), { replaceDefaultValue: true })) return;
+    if (switcherRef.current) switcherRef.current.open = false;
+    setToolPanel(null);
+    setActiveMenuId(null);
+    setSearch('');
+    setSort('recent');
+    setFavorites(false);
+    setLineageOpen(false);
+    setSelectedTile(null);
+    setTargetBoard(workspace.activeDashboardId);
+    setFocus(false);
+    setDense(false);
+    setNotice(dirty ? 'Analytics reset. Your previous draft is in the Library.' : 'Analytics reset.');
   };
   const saveAnalysis = useCallback(() => {
     if (!draftRef.current.title.trim()) { setError('Give this analysis a name.'); return; }
@@ -220,8 +260,10 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
     const now = new Date().toISOString();
     const success = commit(next => {
       const existing = next.explorations.find(a => a.id === id);
+      const signature = querySignature(draftRef.current);
+      const currentResult = querySignature(resultConfig) === signature ? result : null;
       const record = { ...existing, id, name: draftRef.current.title.trim(), config: clone(draftRef.current),
-        result: querySignature(resultConfig) === querySignature(draftRef.current) ? result : null,
+        result: currentResult, resultSignature: currentResult ? signature : null,
         createdAt: existing?.createdAt || now, updatedAt: now, tags: existing?.tags || [], revisions: existing ? checkpoint(existing) : [], requiresSourceReview: !!draftRef.current.requiresSourceReview };
       return remember({ ...next, activeAnalysisId: id, explorations: [...next.explorations.filter(a => a.id !== id), record], drafts: { ...next.drafts, current: null } }, id);
     });
@@ -245,7 +287,7 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
   }, [toolPanel]);
   useEffect(() => {
     const listener = event => {
-      if (shellRef.current?.closest('[hidden]')) return;
+      if (openVisualAction || shellRef.current?.closest('[hidden]')) return;
       if (event.key === 'Escape') {
         if (focus) {
           event.preventDefault();
@@ -264,7 +306,7 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
       if (event.key === 'z' && !['INPUT', 'TEXTAREA'].includes(event.target.tagName)) { event.preventDefault(); undo(event.shiftKey); }
     };
     window.addEventListener('keydown', listener); return () => window.removeEventListener('keydown', listener);
-  }, [closeTool, focus, mode, saveAnalysis, toolPanel, undo]);
+  }, [closeTool, focus, mode, openVisualAction, saveAnalysis, toolPanel, undo]);
   const changeBoard = nextBoard => {
     const saved = commit(next => ({ ...next, dashboards: next.dashboards.map(b => b.state.id === nextBoard.state.id ? { ...nextBoard, state: { ...nextBoard.state, updatedAt: new Date().toISOString() }, revisions: checkpoint(b) } : b) }));
     if (saved) {
@@ -272,6 +314,75 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
     }
     return saved;
   };
+  const startDashboardVisual = (type, options = {}) =>
+    setVisualAction({ type, boardId: board.state.id, tileId: newId('dashboard-tile'), ...options });
+  const openExistingVisuals = () => startDashboardVisual('existing');
+  const buildDashboardVisual = (view = 'bar', title, starter) => {
+    const base = defaultAnalysis(dashboardSource);
+    const config = starter || {
+      ...base, view, query: view === 'table' ? { ...base.query, mode: 'rows' } : base.query,
+      title: title || { bar: 'Untitled chart', table: 'Untitled table', kpi: 'Untitled KPI' }[view] || 'Untitled visual',
+    };
+    startDashboardVisual('new', { config, replaceDefaultValue: !starter && view !== 'table' });
+  };
+  const dismissVisualAction = () => {
+    if (hasPendingVisual) analyticsStorage.discard();
+    pendingVisual.current = null;
+    setVisualAction(null);
+  };
+  const finishVisualInsert = ({ id, previousBoard }) => {
+    pendingVisual.current = null;
+    setBoardHistory(history => ({ past: [...history.past.slice(-19), previousBoard], future: [] }));
+    setVisualAction(null);
+    setSelectedTile(id);
+    setAddedVisualId(id);
+    setNotice(`Visual added to ${previousBoard.state.name}.`);
+  };
+  const retryStorage = () => {
+    const insertion = hasPendingVisual && pendingVisual.current;
+    if (analyticsStorage.retry() && insertion) finishVisualInsert(insertion);
+  };
+  const insertDashboardVisual = makeVisual => {
+    if (!openVisualAction) return;
+    const { boardId, tileId: id } = openVisualAction;
+    const attempt = { boardId, id };
+    const success = commit(next => {
+      const destination = next.dashboards.find(value => value.state.id === boardId);
+      if (!destination || next.activeDashboardId !== boardId || next.lastView !== 'dashboards') throw new Error('The dashboard that opened this action is unavailable.');
+      if (destination.items.some(item => item.id === id)) throw new Error('This visual has already been added.');
+      const { config, result, resultSignature, requiresSourceReview = false } = makeVisual(next, destination, id);
+      const kpi = config.view === 'kpi';
+      const item = { id, itemType: kpi ? 'kpi' : 'chart', title: config.title, analysis: clone(config), requiresSourceReview,
+        layout: { x: 0, y: Math.max(0, ...destination.items.map(tile => (tile.layout?.y || 0) + (tile.layout?.h || 7))), w: kpi ? 4 : 6, h: kpi ? 4 : 7 } };
+      if (result) {
+        item.result = clone(result);
+        item.resultSignature = resultSignature;
+      }
+      attempt.previousBoard = destination;
+      const updated = { ...destination, items: [...destination.items, item], revisions: checkpoint(destination),
+        state: { ...destination.state, updatedAt: new Date().toISOString() } };
+      return { ...next, dashboards: next.dashboards.map(value => value.state.id === boardId ? updated : value) };
+    });
+    if (success) finishVisualInsert(attempt);
+    else if (attempt.previousBoard) pendingVisual.current = attempt;
+  };
+  const addExistingVisual = analysisId => insertDashboardVisual((next, destination, id) => {
+    const savedVisual = next.explorations.find(value => value.id === analysisId);
+    if (!savedVisual) throw new Error('This saved visual is no longer available.');
+    const config = { ...savedVisual.config, title: savedVisual.name };
+    const requiresSourceReview = !!(savedVisual.requiresSourceReview || config.requiresSourceReview);
+    const signature = querySignature(dashboardTileQuery(config, id, destination));
+    return { config, requiresSourceReview, resultSignature: signature,
+      result: requiresSourceReview || savedVisual.resultSignature !== signature ? null : savedVisual.result };
+  });
+  const addNewVisual = (draftConfig, preview) => insertDashboardVisual((_, destination, id) => {
+    const config = { ...draftConfig, title: draftConfig.title.trim() };
+    const signature = querySignature(dashboardTileQuery(config, id, destination));
+    if (!config.title || preview?.signature !== signature || preview.attachments !== attachments || preview.view !== config.view) {
+      throw new Error('Run a preview of the current visual before adding it.');
+    }
+    return { config, result: preview.result, resultSignature: signature };
+  });
   const makeOverviewItems = () => overviewTiles(selectedSource, fields).map(item => ({ ...item, id: newId('dashboard-tile') }));
   const canGenerateOverview = !!sourceMetadata?.fields && !(mode === 'explore' && draft.requiresSourceReview);
   const generateOverview = () => {
@@ -336,8 +447,11 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
     config.requiresSourceReview = !!item.requiresSourceReview;
     setOrigin({ boardId: board.state.id, itemId: item.id, original: JSON.stringify(item) });
     const retained = liveResult || item.result || null;
+    const cachedConfig = item.resultSignature
+      ? [config, item.analysis].find(candidate => querySignature(candidate) === item.resultSignature)
+      : item.analysis;
     resetComposer();
-    cancel(); setDraft(config); setResult(retained); setResultConfig(liveResult ? config : item.result ? item.analysis : null); setDirty(true); setDrillHistory([]); setHistory({ past: [], future: [] });
+    cancel(); setDraft(config); setResult(retained); setResultConfig(liveResult ? config : item.result ? cachedConfig || null : null); setResultAttachments(null); setDirty(true); setDrillHistory([]); setHistory({ past: [], future: [] });
   };
   const pin = update => {
     if (!result || querySignature(resultConfig) !== querySignature(draft) || draft.requiresSourceReview) { setError('Run the current analysis before saving a dashboard result.'); return; }
@@ -351,7 +465,7 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
         if (!original || JSON.stringify(original) !== origin.original) throw new Error('The original tile changed or was removed. Pin a copy instead.');
       }
       const kpi = draft.view === 'kpi';
-      const item = { ...(update ? b.items.find(i => i.id === origin.itemId) : {}), id: update ? origin.itemId : newId('dashboard-tile'), itemType: kpi ? 'kpi' : 'chart', title: draft.title, analysis: clone(draft), result: clone(result), requiresSourceReview: false,
+      const item = { ...(update ? b.items.find(i => i.id === origin.itemId) : {}), id: update ? origin.itemId : newId('dashboard-tile'), itemType: kpi ? 'kpi' : 'chart', title: draft.title, analysis: clone(draft), result: clone(result), resultSignature: querySignature(draft), requiresSourceReview: false,
         layout: update ? b.items.find(i => i.id === origin.itemId).layout : { x: 0, y: Math.max(0, ...b.items.map(i => (i.layout?.y || 0) + (i.layout?.h || 7))), w: kpi ? 4 : 6, h: kpi ? 4 : 7 }, updatedAt: new Date().toISOString() };
       updatedItem = item;
       return { ...b, revisions: checkpoint(b), items: update ? b.items.map(i => i.id === item.id ? item : i) : [...b.items, item] };
@@ -391,11 +505,46 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
       return { ...retained, drafts: { ...retained.drafts, current: clone(value) }, activeAnalysisId: value.analysisId || null, lastView: 'explore' };
     })) return;
     resetComposer();
-    cancel(); setDraft(clone(value.config)); setResult(value.result); setResultConfig(value.resultConfig);
+    cancel(); setDraft(clone(value.config)); setResult(value.result); setResultConfig(value.resultConfig); setResultAttachments(null);
     setDirty(true); setOrigin(value.origin || null); setHistory({ past: [], future: [] }); setDrillHistory([]); setError('');
   };
   const inspected = board.items.find(item => item.id === selectedTile);
   const resultIsCurrent = !!result && querySignature(resultConfig) === querySignature(draft);
+  const canPublishReport = Boolean(
+    account?.status === 'ready' && account.session?.can_publish && account.session.actor_id === 'dev',
+  );
+  const analyticsPublishRequest = useMemo(() => {
+    const reportTitle = (resultConfig?.title || draft.title || 'Analytics report').trim() || 'Analytics report';
+    if (!result || !resultConfig) {
+      return { kind: 'analytics', title: reportTitle, result: null, staleReason: 'Run the analysis before publishing its result.' };
+    }
+    if (!resultIsCurrent) {
+      return { kind: 'analytics', title: reportTitle, result, staleReason: 'The Analytics builder changed since the last run. Run the analysis again to publish the updated result.' };
+    }
+    if (!result.result_fingerprint) {
+      return { kind: 'analytics', title: reportTitle, result, staleReason: 'This saved result does not have a verifiable result fingerprint. Run the analysis again before publishing.' };
+    }
+    const isInline = resultConfig.source?.kind === 'inline';
+    const inlineMissing = isInline && (
+      !resultAttachments
+      || resultAttachments.inlineId !== resultConfig.source.id
+      || resultAttachments.inlineId !== inlineId
+    );
+    if (inlineMissing) {
+      return { kind: 'analytics', title: reportTitle, result, staleReason: 'The inline dataset context changed or is no longer attached. Run the analysis again before publishing.' };
+    }
+    return {
+      kind: 'analytics',
+      title: reportTitle,
+      result,
+      executedConfig: resultConfig,
+      executedQuery: executionQuery(resultConfig),
+      inlineDataset: isInline ? resultAttachments.rows : undefined,
+      inlineSemanticModel: isInline ? resultAttachments.model : undefined,
+      metadataFields: fields,
+      staleReason: '',
+    };
+  }, [result, resultConfig, resultIsCurrent, resultAttachments, inlineId, draft.title, fields]);
   const appearance = mode === 'explore' ? draft.appearance || {} : inspected?.analysis?.appearance || inspected?.display || {};
   const changeAppearance = patch => mode === 'explore' ? changeDraft({ ...draft, appearance: { ...appearance, ...patch } }) : inspected && changeBoard({ ...board, items: board.items.map(item => item.id === inspected.id ? { ...item, analysis: item.analysis ? { ...item.analysis, appearance: { ...appearance, ...patch } } : undefined, display: { ...item.display, ...patch } } : item) });
   const currentHistory = mode === 'explore' ? history : boardHistory;
@@ -480,13 +629,19 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
     if (startAnalysis(config.view, config.title, config)) closeTool();
   };
 
+  const storageError = analyticsStorage.error && <div role="alert" className="analytics-error">{analyticsStorage.error}
+    <button type="button" onClick={retryStorage}>Retry save</button>
+    <button type="button" onClick={() => download('analytics-recovery.json', JSON.stringify(analyticsStorage.pending || workspace, null, 2), 'application/json')}>Export retained work</button>
+    <button type="button" onClick={() => { pendingVisual.current = null; analyticsStorage.discard(); }}>Discard pending save</button>
+    {analyticsStorage.status === 'recovery_required' && <button type="button" onClick={() => { if (window.confirm('Preserve the damaged primary value as a recovery copy and restore the displayed backup?')) analyticsStorage.recover(); }}>Recover backup</button>}
+  </div>;
   return <section ref={shellRef} className={`analytics-shell ${focus ? 'is-focus' : ''} ${dense ? 'is-dense' : ''}`} aria-label="Analytics workspace">
     <header className="analytics-header">
       <details className="analytics-switcher" ref={switcherRef}>
         <summary aria-label={`Workspace switcher: ${mode === 'explore' ? draft.title : board.state.name}`}>
           <span className="analytics-brand-badge"><FaChartLine /></span>
           <span className="analytics-title-block">
-            <span className="analytics-eyebrow">Analytics Studio</span>
+            <span className="analytics-eyebrow">{mode === 'explore' ? 'Analysis' : 'Dashboard'}</span>
             <span className="analytics-workspace-name">{mode === 'explore' ? draft.title || 'Untitled analysis' : board.state.name}</span>
           </span>
           <FaChevronDown className="analytics-switcher-chevron" />
@@ -518,8 +673,8 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
 
       <div className="analytics-header-context">
         <div className="analytics-mode-switch" role="group" aria-label="Analytics view mode">
-          <button type="button" onClick={() => switchMode('dashboards')} aria-label="Dashboard" title="Dashboard" aria-pressed={mode === 'dashboards'}><FaThLarge /><span>Dashboard</span></button>
-          <button type="button" onClick={() => switchMode('explore')} aria-label="Analysis" title="Analysis" aria-pressed={mode === 'explore'}><FaChartBar /><span>Analysis</span></button>
+          <button type="button" onClick={() => switchMode('explore')} aria-label="Analysis" title="Analysis · Build and investigate visuals" aria-pressed={mode === 'explore'}><FaChartBar /><span>Analysis</span></button>
+          <button type="button" onClick={() => switchMode('dashboards')} aria-label="Dashboard" title="Dashboard · Assemble and monitor a board" aria-pressed={mode === 'dashboards'}><FaThLarge /><span>Dashboard</span></button>
         </div>
         <div className="analytics-dataset-pill" title={selectedSource?.name || 'Choose a dataset'}>
           <FaDatabase className="analytics-dataset-icon" />
@@ -541,6 +696,10 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
         {mode === 'explore' && <button type="button" className="is-primary analytics-run-btn" onClick={run} disabled={status === 'loading' || !draft.source} aria-label="Run analysis" title="Run analysis">
           <FaPlay /><span>{status === 'loading' ? 'Running…' : 'Run analysis'}</span>
         </button>}
+        <button type="button" className="analytics-reset-workspace" onClick={resetAnalytics}
+          aria-label="Reset Analytics" title="Reset Analytics and start a fresh analysis">
+          <FaUndo aria-hidden="true" /><span>Reset<span className="analytics-reset-workspace-label"> Analytics</span></span>
+        </button>
         <button ref={focusButtonRef} type="button" className={`analytics-focus-button ${focus ? 'is-primary' : ''}`}
           title={focus ? 'Exit focus (Esc)' : 'Enter focus mode'} aria-pressed={focus} onClick={() => setFocus(value => !value)}>
           {focus ? <FaCompress /> : <FaExpand />}<span>{focus ? 'Exit focus' : 'Focus'}</span>
@@ -601,14 +760,6 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
                 {origin && <button type="button" onClick={backToOrigin}><FaArrowLeft /> Back to dashboard</button>}
               </div>
             </> : <>
-              <div className="analytics-inspector-card analytics-tool-actions">
-                <h3>Add to dashboard</h3>
-                {!board.items.length && <button type="button" onClick={generateOverview} disabled={!canGenerateOverview}><FaLayerGroup /> Generate overview</button>}
-                <button type="button" onClick={() => { startAnalysis(); closeTool(); }}><FaChartBar /> Build a chart</button>
-                <button type="button" onClick={() => { startAnalysis('kpi'); closeTool(); }}><FaHashtag /> Build a KPI</button>
-                <button type="button" onClick={() => addDashboardText('text')}><FaStickyNote /> Add notes</button>
-                <button type="button" onClick={() => addDashboardText('section')}><FaHeading /> Add section</button>
-              </div>
               <div className="analytics-inspector-card analytics-tool-actions">
                 <h3>Dashboard layout</h3>
                 <button type="button" onClick={() => setDashboardMode('edit')} aria-pressed={board.state.mode !== 'view'}>Edit layout</button>
@@ -677,7 +828,7 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
                 <button type="button" className="is-primary" onClick={() => startAnalysis()}><FaPlus /><span>New analysis</span></button>
                 <button type="button" onClick={() => createBoard(false)}><FaThLarge /><span>New dashboard</span></button>
                 <button type="button" onClick={() => createBoard(true)} disabled={!canGenerateOverview}><FaLayerGroup /><span>Overview template</span></button>
-                <button type="button" onClick={() => importRef.current.click()}><FaUpload /><span>Import workspace JSON</span></button>
+                <button type="button" onClick={() => importRef.current.click()}><UploadGlyph size={16} /><span>Import workspace JSON</span></button>
               </div>
               <div className="analytics-inspector-card">
                 <div className="analytics-card-title"><FaLayerGroup /><span>Local templates</span></div>
@@ -716,6 +867,16 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
             {toolPanel === 'reports' && <>
               <div className="analytics-inspector-card analytics-tool-actions">
                 <h3>Report output</h3>
+                {mode === 'explore' && canPublishReport && (
+                  <button
+                    type="button"
+                    onClick={() => setPublishOpen(true)}
+                    disabled={!result}
+                    title={result ? 'Review and publish this Analytics result to the private Publishing Portal' : 'Run an analysis to publish its results'}
+                  >
+                    <FaFileExport /><span>Publish report to Portal</span>
+                  </button>
+                )}
                 <button type="button" onClick={exportPdf}><FaFilePdf /><span>Export report PDF</span></button>
                 <button type="button" onClick={() => window.print()}><FaPrint /><span>Print presentation</span></button>
                 {mode === 'explore' && <button type="button" onClick={exportCsv} disabled={!result} title={result ? undefined : 'Run an analysis to export its results'}><FaTable /><span>Export result CSV</span></button>}
@@ -756,7 +917,9 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
       </aside>
     </div>
 
-    {analyticsStorage.error && <div role="alert" className="analytics-error">{analyticsStorage.error}<button type="button" onClick={analyticsStorage.retry}>Retry save</button><button type="button" onClick={() => download('analytics-recovery.json', JSON.stringify(analyticsStorage.pending || workspace, null, 2), 'application/json')}>Export retained work</button><button type="button" onClick={analyticsStorage.discard}>Discard pending save</button>{analyticsStorage.status === 'recovery_required' && <button type="button" onClick={() => { if (window.confirm('Preserve the damaged primary value as a recovery copy and restore the displayed backup?')) analyticsStorage.recover(); }}>Recover backup</button>}</div>}
+    {openVisualAction ? <AnalyticsDashboardVisualDialog action={openVisualAction} board={board} explorations={workspace.explorations}
+      sources={allSources} attachments={attachments} onAddExisting={addExistingVisual} onAddNew={addNewVisual}
+      onDismiss={dismissVisualAction} storageError={storageError} savePending={!!analyticsStorage.pending} /> : storageError}
     {(error || sourceMetadata?.error) && <p role="alert" className="analytics-error">{error || sourceMetadata.error}</p>}{notice && <p role="status" className="analytics-notice">{notice}<button type="button" aria-label="Dismiss notification" onClick={() => setNotice('')}>×</button></p>}
 
     <div className="analytics-body">
@@ -775,6 +938,17 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
               <button type="button" className="analytics-icon-pill" onClick={saveAnalysis}><FaBookmark /><span>Save analysis</span></button>
               {dirty && <small>Draft autosaves locally</small>}
               <button type="button" className="analytics-icon-pill" onClick={detail}><FaTable /><span>Inspect detail rows</span></button>
+              {canPublishReport && (
+                <button
+                  type="button"
+                  className="analytics-icon-pill"
+                  disabled={!result}
+                  title={result ? 'Review and publish this Analytics result to the private Publishing Portal' : 'Run an analysis to publish its results'}
+                  onClick={() => setPublishOpen(true)}
+                >
+                  <FaFileExport /><span>Publish report</span>
+                </button>
+              )}
             </div>
             <div className="analytics-query-pin">
               <span className="analytics-pin-group">
@@ -811,7 +985,7 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
             </div>} />
         </> : (
           <AnalyticsDashboard key={board.state.id} board={board} attachments={attachments} onChange={changeBoard} onInvestigate={investigate}
-            onNewAnalysis={startAnalysis} selectedTile={selectedTile} onSelectTile={selectTile}
+            onBuildVisual={buildDashboardVisual} onAddExisting={openExistingVisuals} selectedTile={selectedTile} onSelectTile={selectTile}
             source={selectedSource} fields={fields} sourceLoading={!!selectedSource && !sourceMetadata} canGenerateOverview={canGenerateOverview} onGenerateOverview={generateOverview}
             refresh={dashboardRefresh} onRefresh={refreshDashboard} onOpenFilters={showDashboardFilters} filtersOpen={toolPanel === 'actions' && !focus}
             onAddText={addDashboardText} onSelectMode={setDashboardMode} />
@@ -834,5 +1008,10 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
         input.value = '';
       }
     }} />
+    <ReportPublishDialog
+      open={publishOpen}
+      onClose={() => setPublishOpen(false)}
+      sourceRequest={analyticsPublishRequest}
+    />
   </section>;
 }

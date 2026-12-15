@@ -32,9 +32,15 @@ Saved DecisionAssets are intentionally immutable historical snapshots. `backend/
 
 ### Identity Foundation
 
-The first enabling slice should be Google OAuth sign-in with Gmail-backed identity. The application should store a stable internal `user_id`, the Google subject identifier, display metadata, and session tokens using secure server-side session handling. All user-owned artifacts, uploaded datasets, semantic models, dashboard canvas state, AI Chat threads, saved DecisionAssets, and future memory records should be scoped by this internal user id.
+The first enabling slice should be Google OAuth sign-in with Gmail-backed identity. The application should store a stable internal `user_id`, the Google subject identifier, display metadata, and session tokens using secure server-side session handling. Personal resources should retain their owner identity. Shared resources should belong to an explicit organization or team workspace with authorized membership.
 
 Acceptance for this slice is basic but strict: a user can sign in, sign out, refresh the app without losing the session, and API routes can distinguish authenticated user-owned resources from anonymous or other-user resources. Existing unauthenticated local flows can remain during development only if they are clearly marked as local/dev mode.
+
+### Account, Group, and Workspace Visibility
+
+When authentication work begins, inventory each Devstream surface and decide who can discover, open, edit, run, export, or share its resources. Define personal and shared workspace views, membership and roles, active account and organization switching, invitations, membership removal, and what happens to resources when someone leaves. Include Data Hub datasets and sources, semantic models and their versions, dashboard and report tiles, Business Objects, AI chats and memory, search and recent items, exports, cached results, and background work. Inventory sign-in lifecycle concerns alongside visibility, including session expiry, account switching, sign-out, and what happens to existing local assets.
+
+The server should verify the active organization, current membership, action, and resource on each access path. The UI should render the resulting capabilities. Keep unauthorized resources out of listings, search results, previews, and deep links. Shared models and reports should respect the policy on their underlying data. Clear or isolate browser state on account switches and scope server caches, jobs, and audit records to the authorized workspace. Assign existing local assets only through an explicit ownership or migration decision. Test two organizations, multiple groups, a user with memberships in both, and a revoked membership across direct API requests and browser navigation. [OWASP Multi Tenant Security](https://cheatsheetseries.owasp.org/cheatsheets/Multi_Tenant_Security_Cheat_Sheet.html)
 
 ### Context Memory Foundation
 
@@ -82,7 +88,7 @@ The next phase should be Adaptive AI Chat Style. It uses approved preferences an
 
 ## Non-Negotiable Constraints
 
-Context must be user-scoped from the start. No memory, DecisionAsset, dataset, semantic model, or thread summary should cross users.
+Personal context must be user-scoped from the start. Shared artifacts and model definitions require explicit workspace authorization. Personal memory and thread summaries stay private to their owner.
 
 Dataset Trust remains separate from user memory. Context can say what the app remembered; Dataset Trust says what data powered the answer.
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import math
 import operator
 import re
 from typing import Any, Dict, List, Optional, Sequence
@@ -48,6 +49,26 @@ class MetricResolutionError(ValueError):
 
 
 class MetricResolver:
+    @staticmethod
+    def normalize_aggregation(aggregation: str) -> str | None:
+        return _AGGREGATION_ALIASES.get(aggregation.lower())
+
+    @staticmethod
+    def validate_formula(formula: str) -> None:
+        """Check the arithmetic grammar without evaluating any operands."""
+        node, aliases = MetricResolver._compile_formula(formula, for_validation=True)
+        for element in ast.walk(node):
+            if isinstance(element, ast.Constant):
+                value = element.value
+                if type(value) is int or (type(value) is float and math.isfinite(value)):
+                    continue
+            elif isinstance(element, ast.Name) and element.id in aliases.values():
+                continue
+            elif (isinstance(element, (ast.BinOp, ast.UnaryOp, ast.Load))
+                  or type(element) in _ALLOWED_BINARY_OPERATORS or type(element) in _ALLOWED_UNARY_OPERATORS):
+                continue
+            raise MetricResolutionError("Only field references, finite numbers and arithmetic operators are supported.")
+
     @staticmethod
     def resolve(
         metric: Optional[Dict[str, Any]] = None,
@@ -424,13 +445,25 @@ class MetricResolver:
         expression = metric.get("expression") or {}
         expression_type = expression.get("type") or "column_aggregation"
         aggregation = expression.get("aggregation") or metric.get("default_aggregation") or "sum"
-        resolved_aggregation = _AGGREGATION_ALIASES.get(str(aggregation).lower())
+        resolved_aggregation = MetricResolver.normalize_aggregation(str(aggregation))
         if expression_type != "count_rows" and resolved_aggregation is None:
             raise MetricResolutionError(f"Unsupported aggregation '{aggregation}'.")
 
         group_fields = [item["field"] for item in group_defs]
         group_count = 0
         execution_field = None
+        summary_frame = dataframe
+        lookup_key_fields = [] if expression_type == "count_rows" else MetricResolver._lookup_grain_fields(metric, dataframe)
+        if lookup_key_fields and expression_type in {"column_aggregation", "derived_formula"}:
+            # A measure owned by a lookup table repeats once per fact row in a
+            # joined result. Aggregate it over distinct lookup rows (per group)
+            # so a customer's credit limit is counted once, not once per order.
+            complete = dataframe[lookup_key_fields].notna().all(axis=1)
+            matched = dataframe.loc[complete]
+            # A lookup row may belong to multiple groups but contributes only
+            # once to the overall total, even when the displayed groups are limited.
+            summary_frame = matched.drop_duplicates(subset=lookup_key_fields)
+            dataframe = matched.drop_duplicates(subset=[*group_fields, *lookup_key_fields]) if group_fields else summary_frame
 
         if expression_type == "count_rows":
             summary_value = int(len(dataframe.index))
@@ -466,7 +499,7 @@ class MetricResolver:
                         code="metric_measure_not_numeric",
                     )
             execution_field = value_field
-            summary_value = MetricResolver._scalar_aggregate(dataframe, value_field, resolved_aggregation)
+            summary_value = MetricResolver._scalar_aggregate(summary_frame, value_field, resolved_aggregation)
             execution_aggregation = resolved_aggregation
             if group_fields:
                 result_frame = MetricResolver._build_grouped_aggregate_frame(
@@ -496,7 +529,7 @@ class MetricResolver:
                 raise MetricResolutionError(f"Formula references missing dataset fields: {', '.join(missing_columns)}.")
             execution_field = ", ".join(formula_columns)
             summary_value = MetricResolver._evaluate_formula_scalar(
-                dataframe=dataframe,
+                dataframe=summary_frame,
                 formula=formula,
                 columns=formula_columns,
                 aggregation=resolved_aggregation,
@@ -528,15 +561,33 @@ class MetricResolver:
             "rows": rows,
             "summary": {
                 "value": summary_value,
-                "row_count": int(len(dataframe.index)),
+                "row_count": int(len(summary_frame.index)),
                 "group_count": group_count,
             },
             "execution": {
                 "expression_type": expression_type,
                 "resolved_aggregation": execution_aggregation,
                 "resolved_field": execution_field,
+                **({"aggregation_grain": {
+                    "policy": "distinct_lookup_rows",
+                    "key_fields": lookup_key_fields,
+                }} if lookup_key_fields and expression_type != "count_rows" else {}),
             },
         }
+
+    @staticmethod
+    def _lookup_grain_fields(metric: Dict[str, Any], dataframe: pd.DataFrame) -> List[str]:
+        """Return the lookup row identity for a measure owned by a repeating lookup source."""
+        grain = metric.get("aggregation_grain")
+        if not isinstance(grain, dict) or grain.get("policy") != "distinct_lookup_rows":
+            return []
+        fields = [str(field) for field in grain.get("key_fields") or [] if field]
+        if not fields or any(field not in dataframe.columns for field in fields):
+            raise MetricResolutionError(
+                "The lookup identity is missing. Reload the complete relationship result.",
+                code="lookup_grain_missing",
+            )
+        return fields
 
     @staticmethod
     def _build_grouped_aggregate_frame(
@@ -641,30 +692,38 @@ class MetricResolver:
 
     @staticmethod
     def _evaluate_formula(formula: str, variables: Dict[str, Any]) -> Any:
+        node, alias_by_column = MetricResolver._compile_formula(formula)
+        scoped_variables = {alias: variables[column] for column, alias in alias_by_column.items()}
+        return MetricResolver._evaluate_formula_node(node, scoped_variables)
+
+    @staticmethod
+    def _compile_formula(formula: str, *, for_validation: bool = False) -> tuple[ast.expr, Dict[str, str]]:
         alias_by_column: Dict[str, str] = {}
+        prefix = "v"
+        if for_validation:
+            # A caller-written bare name must not match an alias assigned to a field.
+            prefix = "__metric_field_"
+            while prefix in formula:
+                prefix = "_" + prefix
 
         def replace_column(match: Any) -> str:
             column = str(match.group(1)).strip()
+            if for_validation and not column:
+                return match.group(0)
             alias = alias_by_column.get(column)
             if alias is None:
-                alias = f"v{len(alias_by_column)}"
+                alias = f"{prefix}{len(alias_by_column)}"
                 alias_by_column[column] = alias
             return alias
 
-        rewritten_formula = extract_formula_columns(formula)
-        if not rewritten_formula:
+        if not extract_formula_columns(formula):
             raise MetricResolutionError("Formula metrics require [Column] references.")
-
         expression_text = FORMULA_COLUMN_PATTERN.sub(replace_column, formula)
         try:
             compiled_formula = ast.parse(expression_text, mode="eval")
         except SyntaxError as exc:
             raise MetricResolutionError(f"Invalid metric formula syntax: {exc.msg}.") from exc
-        scoped_variables = {
-            alias: variables[column]
-            for column, alias in alias_by_column.items()
-        }
-        return MetricResolver._evaluate_formula_node(compiled_formula.body, scoped_variables)
+        return compiled_formula.body, alias_by_column
 
     @staticmethod
     def _evaluate_formula_node(node: ast.AST, variables: Dict[str, Any]) -> Any:
@@ -739,14 +798,15 @@ class MetricResolver:
         if not group_values:
             return "All Data"
         if len(group_values) == 1:
-            return str(next(iter(group_values.values())))
+            single = next(iter(group_values.values()))
+            return "(Blank)" if single is None or single == "" else str(single)
         labels_by_field = {
             definition.get("field"): definition.get("label") or definition.get("name")
             for definition in group_defs
             if isinstance(definition, dict) and definition.get("field")
         }
         parts = [
-            f"{labels_by_field.get(field) or field}: {value}"
+            f"{labels_by_field.get(field) or field}: {'(Blank)' if value is None or value == '' else value}"
             for field, value in group_values.items()
         ]
         return " | ".join(parts)

@@ -10,7 +10,7 @@ export const emptyDashboard = (name = 'Business Dashboard', id = newId('dashboar
     tags: [], favorite: false, updatedAt: new Date().toISOString() }, items: [], revisions: [],
 });
 export const emptyWorkspace = () => ({ schemaVersion: 1, revision: 0, activeDashboardId: 'dashboard-primary',
-  lastView: 'dashboards', activeAnalysisId: null, dashboards: [emptyDashboard('Business Dashboard', 'dashboard-primary')],
+  lastView: 'explore', activeAnalysisId: null, dashboards: [emptyDashboard('Business Dashboard', 'dashboard-primary')],
   explorations: [], drafts: {}, recent: [], templates: [] });
 
 export function validateFilters(node, depth = 0) {
@@ -68,7 +68,8 @@ export function normalizeWorkspace(value) {
   if (value.recent && !Array.isArray(value.recent)) throw new Error('Invalid recent items.');
   if (value.templates && (!Array.isArray(value.templates) || value.templates.some(t => !t.id || typeof t.name !== 'string' || !Array.isArray(t.items)))) throw new Error('Invalid dashboard templates.');
   (value.templates || []).forEach(template => template.items.forEach(item => { if (item.analysis) validateAnalysis(item.analysis); }));
-  return { ...emptyWorkspace(), ...value, drafts: value.drafts || {}, recent: value.recent || [] };
+  return { ...emptyWorkspace(), ...value, lastView: value.lastView === 'dashboards' ? 'dashboards' : 'explore',
+    drafts: value.drafts || {}, recent: value.recent || [] };
 }
 
 function migrateBoard(parsed) {
@@ -78,7 +79,7 @@ function migrateBoard(parsed) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('Damaged tile in backup.');
     return { ...item, id: item.id || `dashboard-migrated-${index}`, layout: item.layout || normalizeDashboardItemLayout(null, index, item.itemType || 'chart') };
   }) };
-  return normalizeWorkspace({ ...emptyWorkspace(), activeDashboardId: board.state.id, dashboards: [board] });
+  return normalizeWorkspace({ ...emptyWorkspace(), lastView: 'dashboards', activeDashboardId: board.state.id, dashboards: [board] });
 }
 
 export function loadAnalytics(storage) {

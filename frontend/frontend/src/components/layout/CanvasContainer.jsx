@@ -25,6 +25,7 @@ import KpiCardWindow from '../../features/dashboard/KpiCardWindow';
 import { WINDOW_SIZING } from '../../utils/windowSizing';
 import DestinationHome from './DestinationHome';
 import SourceModelCanvas from '../../features/data-model/SourceModelCanvas';
+import SemanticModelBuilder from '../../features/data-model/SemanticModelBuilder';
 import MLStudioShell from '../../features/ml_studio/MLStudioShell';
 import AnalyticsShell from '../../features/analytics/AnalyticsShell';
 import DataHubWindow from '../../features/database/DataHubWindow';
@@ -181,8 +182,22 @@ function CanvasContainer({
   const containerRef = useRef(null);
   const [containerBounds, setContainerBounds] = useState({ left: 0, top: 0, width: 1920, height: 1080 });
   const [focusStack, setFocusStack] = useState([]);
+  const [dataModelView, setDataModelView] = useState('canvas');
+  const [semanticDataset, setSemanticDataset] = useState(null);
   const windowRegistry = useRef(new Map());
   const initializedWindows = useRef(new Set());
+
+  const handleOpenSemanticModel = useCallback((source) => {
+    if (!source?.dataset_id) return;
+    setSemanticDataset({
+      dataset_id: source.dataset_id,
+      name: source.name || '',
+      kind: source.kind || '',
+      revision: source.revision ?? null,
+    });
+    setDataModelView('semantic');
+    onDestinationSelect?.(DESTINATIONS.DATA_MODEL);
+  }, [onDestinationSelect]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -813,6 +828,7 @@ function CanvasContainer({
             <DataHubWindow
               onUpload={() => onOpenSourcePanel('upload')}
               onOpenDataset={onOpenDataset}
+              onModelDataset={handleOpenSemanticModel}
             />
           )}
           {isAnalyticsDest && <AnalyticsShell workingDatasetName={workingDatasetName} onOpenAiChat={onOpenAiChat} onOpenGallery={() => setShowDataVisual(true)} onOpenAiChart={() => { setShowAIChart(true); restoreWindow('aiChartWindow'); }} />}
@@ -831,8 +847,52 @@ function CanvasContainer({
             </div>
           )}
           {isDataModelDest && (
-            <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 1, backgroundColor: 'var(--bg-canvas, #f8f9fa)' }}>
-              <SourceModelCanvas workspaceId={activeWorkspace?.workspace_id} />
+            <div className="smb-host">
+              <div className="smb-host__bar" role="tablist" aria-label="Data Model views">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={dataModelView === 'canvas'}
+                  className={`smb-host__tab${dataModelView === 'canvas' ? ' is-active' : ''}`}
+                  onClick={() => setDataModelView('canvas')}
+                >
+                  Relationship canvas
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={dataModelView === 'semantic'}
+                  className={`smb-host__tab${dataModelView === 'semantic' ? ' is-active' : ''}`}
+                  onClick={() => setDataModelView('semantic')}
+                >
+                  Semantic model builder
+                </button>
+                <div className="smb-host__meta">
+                  {semanticDataset?.dataset_id ? (
+                    <span className="smb-host__dataset" title={semanticDataset.dataset_id}>
+                      Dataset: <strong>{semanticDataset.name || semanticDataset.dataset_id}</strong>
+                    </span>
+                  ) : (
+                    <span className="smb-host__dataset">No catalog dataset selected</span>
+                  )}
+                  <button type="button" className="smb-host__link" onClick={() => onOpenDataHub?.()}>
+                    {semanticDataset?.dataset_id ? 'Change dataset' : 'Choose in Data Hub'}
+                  </button>
+                </div>
+              </div>
+              <div className="smb-host__pane" hidden={dataModelView !== 'canvas'}>
+                <SourceModelCanvas workspaceId={activeWorkspace?.workspace_id} />
+              </div>
+              {dataModelView === 'semantic' && (
+                <div className="smb-host__pane">
+                  <SemanticModelBuilder
+                    datasetId={semanticDataset?.dataset_id || null}
+                    datasetName={semanticDataset?.name || ''}
+                    onChooseDataset={() => onOpenDataHub?.()}
+                    onBackToModel={() => setDataModelView('canvas')}
+                  />
+                </div>
+              )}
             </div>
           )}
           {isMlStudioDest && (

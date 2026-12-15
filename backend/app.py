@@ -3,6 +3,7 @@ import os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from flask import Flask, jsonify
+from pathlib import Path
 from werkzeug.exceptions import RequestEntityTooLarge
 from flask_cors import CORS
 from backend.routes.upload import upload_bp
@@ -81,6 +82,13 @@ def create_app(config=None):
     app.register_blueprint(semantic_model_bp)
     app.register_blueprint(semantic_metrics_bp)
     app.register_blueprint(analytics_bp)
+    if os.getenv("DATASTREAM_REPORT_APPROVALS"):
+        from backend.devstream_reports import register_devstream_reports
+
+        register_devstream_reports(
+            app, Path(os.environ["DATASTREAM_ACCOUNT_SETTINGS"]), Path(os.environ["DATASTREAM_REPORT_APPROVALS"]),
+            int(os.environ["DATASTREAM_PUBLISHING_PORT"]), int(os.environ["DATASTREAM_PORTAL_UI_PORT"]),
+        )
     app.register_blueprint(decision_chat_bp)
     if compatibility_enabled:
         # Importing the compatibility blueprint loads legacy workspaces,

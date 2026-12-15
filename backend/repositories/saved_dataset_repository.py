@@ -50,6 +50,21 @@ def get_saved_dataset(conn, dataset_id):
     return record
 
 
+def list_legacy_catalog_sources(conn, dataset_id=None):
+    """List registered sources and PostgreSQL sources with a saved legacy model."""
+    return conn.execute('''
+        SELECT source.* FROM datahub_datasets source
+        WHERE (? IS NULL OR source.id = ?)
+          AND (source.locator_kind <> 'managed_file' OR (
+              source.source_kind = 'sql' AND EXISTS (
+                  SELECT 1 FROM semantic_model_revisions model
+                  WHERE model.dataset_id = source.id AND model.legacy_source_id = source.id
+              )
+          ))
+        ORDER BY COALESCE(source.created_at, source.uploadedAt) DESC, source.id
+    ''', (dataset_id, dataset_id)).fetchall()
+
+
 def public_record(record):
     definition = record['definition']
     row_count, column_count = definition.get('shape', (None, None))
@@ -67,6 +82,7 @@ def capture_model(conn, workspace):
     workspace_id = workspace['workspace_id']
     return {
         'primary_source_id': workspace['primary_source_id'],
+        'workspace_kind': workspace.get('workspace_kind', 'general'),
         'memberships': [
             {key: member[key] for key in ('source_id', 'alias', 'role', 'position', 'added_at')}
             for member in workspace['sources']
@@ -86,14 +102,72 @@ def capture_objects(conn, workspace_id):
     )]
 
 
+def workspace_matches_saved_model(conn, workspace, definition, relationship_ids):
+    """Compare model configuration without treating canvas positions as model edits."""
+    if workspace['primary_source_id'] != definition['primary_source_id']:
+        return False
+    current_members = {(member['source_id'], member['alias'], member['role']) for member in workspace['sources']}
+    saved_members = {(member['source_id'], member['alias'], member['role']) for member in definition['memberships']}
+    if current_members != saved_members:
+        return False
+
+    fields = (
+        'left_source_id', 'right_source_id', 'field_pairs_json', 'cardinality',
+        'join_behavior', 'filter_direction', 'is_active', 'is_suggested', 'is_confirmed',
+        'validation_state', 'source_fingerprints_json', 'execution_mode',
+    )
+    current_relationships = {
+        row['relationship_id']: tuple(row[field] for field in fields)
+        for row in conn.execute(
+            'SELECT * FROM workspace_relationships WHERE workspace_id = ?', (workspace['workspace_id'],),
+        )
+    }
+    saved_relationships = {
+        relationship_ids.get(row['relationship_id']): tuple(
+            row.get('execution_mode', 'legacy_merge') if field == 'execution_mode' else row[field]
+            for field in fields
+        )
+        for row in definition['relationships']
+    }
+    return current_relationships == saved_relationships
+
+
+def find_original_activation_with_objects(conn, record):
+    """Find the workspace created in the same transaction as the saved revision."""
+    definition = record['definition']
+    rows = conn.execute('''
+        SELECT workspace.workspace_id FROM data_workspaces workspace
+        JOIN dataset_activation_workspaces activation ON activation.workspace_id = workspace.workspace_id
+        WHERE workspace.created_at = ? AND workspace.name = ? AND workspace.primary_source_id = ?
+          AND workspace.version > 1
+          AND EXISTS (
+            SELECT 1 FROM workspace_business_objects object WHERE object.workspace_id = workspace.workspace_id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM saved_datasets dataset WHERE dataset.workspace_id = workspace.workspace_id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM saved_datasets dataset
+            WHERE dataset.dataset_id <> ? AND dataset.name = workspace.name AND dataset.updated_at = workspace.created_at
+          )
+    ''', (record['updated_at'], record['name'], definition['primary_source_id'], record['dataset_id'])).fetchall()
+    if len(rows) != 1:
+        return None
+    workspace_id = rows[0]['workspace_id']
+    if activation_dependencies(conn, workspace_id) != definition['dependencies']:
+        return None
+    return get_workspace(workspace_id, connection=conn)
+
+
 def restore_workspace(conn, name, definition, timestamp):
     """Copy saved model configuration, retaining original source identities."""
     workspace_id = f'ws_{uuid4().hex}'
     primary_id = definition['primary_source_id']
+    workspace_kind = definition.get('workspace_kind', 'general')
     conn.execute('''
-        INSERT INTO data_workspaces (workspace_id, name, version, primary_source_id, created_at, updated_at)
-        VALUES (?, ?, 1, ?, ?, ?)
-    ''', (workspace_id, name, primary_id, timestamp, timestamp))
+        INSERT INTO data_workspaces (workspace_id, name, version, primary_source_id, created_at, updated_at, workspace_kind)
+        VALUES (?, ?, 1, ?, ?, ?, ?)
+    ''', (workspace_id, name, primary_id, timestamp, timestamp, workspace_kind))
     conn.execute('INSERT INTO dataset_activation_workspaces VALUES (?, ?)', (
         workspace_id, json.dumps(definition['dependencies']) if 'dependencies' in definition else None,
     ))
@@ -113,14 +187,15 @@ def restore_workspace(conn, name, definition, timestamp):
                 relationship_id, workspace_id, left_source_id, right_source_id, field_pairs_json,
                 cardinality, join_behavior, filter_direction, is_active, is_suggested, is_confirmed,
                 validation_state, diagnostics_json, source_fingerprints_json, version, created_at,
-                updated_at, validated_at
+                updated_at, validated_at, execution_mode
             ) VALUES (
                 :relationship_id, :workspace_id, :left_source_id, :right_source_id, :field_pairs_json,
                 :cardinality, :join_behavior, :filter_direction, :is_active, :is_suggested, :is_confirmed,
                 :validation_state, :diagnostics_json, :source_fingerprints_json, :version, :created_at,
-                :updated_at, :validated_at
+                :updated_at, :validated_at, :execution_mode
             )
-        ''', {**relationship, 'relationship_id': new_id, 'workspace_id': workspace_id})
+        ''', {'execution_mode': 'legacy_merge', **relationship,
+              'relationship_id': new_id, 'workspace_id': workspace_id})
 
     object_ids = restore_objects(conn, workspace_id, definition['objects'], relationship_ids)
     return get_workspace(workspace_id, connection=conn), relationship_ids, object_ids

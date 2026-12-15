@@ -108,6 +108,22 @@
   padding-block: 4px;
 }
 
+.db-saved-models__details {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  min-width: 0;
+}
+
+.db-saved-models__details small {
+  color: var(--text-secondary);
+}
+
+.db-saved-models .db-saved-models__delete {
+  flex-shrink: 0;
+  color: var(--accent-red);
+}
+
 .db-form__fields {
   display: grid;
   gap: 12px;

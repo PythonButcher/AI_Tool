@@ -6,15 +6,31 @@ const renderCell = value => {
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
 };
 
-const DataCleaningPreview = ({ rows, columns, totalRows, isResult, hasDataset }) => {
-  const heading = isResult ? 'Preview of applied steps' : 'Current data';
+const DataCleaningPreview = ({
+  rows,
+  columns,
+  totalRows,
+  isResult,
+  hasDataset,
+  targetLabel = null,
+  isLoading = false,
+}) => {
+  const baseHeading = isResult ? 'Preview of applied steps' : 'Current data';
+  const heading = targetLabel ? `${baseHeading} — ${targetLabel}` : baseHeading;
   return (
     <div className="preview-container">
       <div className="cleaning-preview-heading">
         <h3>{heading}</h3>
-        {hasDataset && <span>{rows.length.toLocaleString()} of {totalRows.toLocaleString()} rows · {columns.length} fields</span>}
+        {hasDataset && !isLoading && (
+          <span>{rows.length.toLocaleString()} of {totalRows.toLocaleString()} rows · {columns.length} fields</span>
+        )}
       </div>
-      {rows.length > 0 ? (
+      {isLoading ? (
+        <div className="empty-state" role="status">
+          <FaTable className="empty-icon" aria-hidden="true" />
+          <p>{targetLabel ? `Loading ${targetLabel}…` : 'Loading table rows…'}</p>
+        </div>
+      ) : rows.length > 0 ? (
         <div className="table-scroll">
           <table className="preview-table" aria-label={heading}>
             <thead>

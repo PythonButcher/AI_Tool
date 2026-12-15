@@ -11,8 +11,8 @@ import {
   FaProjectDiagram,
   FaSave,
   FaSlidersH,
-  FaUpload,
 } from 'react-icons/fa';
+import { UploadGlyph } from './ModernActionIcons';
 import { DataContext, normalizeDatasetRows } from '../../context/DataContext';
 import './WorkingDataHome.css';
 
@@ -431,7 +431,7 @@ export default function WorkingDataHome({
                   className="ws-btn ws-btn--primary"
                   onClick={upload}
                 >
-                  <FaUpload aria-hidden="true" />
+                  <UploadGlyph size={16} />
                   <span>Upload data</span>
                 </button>
                 <button
@@ -586,7 +586,7 @@ export default function WorkingDataHome({
                   className="ws-btn"
                   onClick={upload}
                 >
-                  <FaUpload aria-hidden="true" />
+                  <UploadGlyph size={16} />
                   <span>Upload data</span>
                 </button>
                 <button

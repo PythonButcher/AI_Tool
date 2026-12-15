@@ -7,6 +7,7 @@ Decision Chat consumers continue resolving the same dataset identity.
 
 from __future__ import annotations
 
+from contextlib import closing
 import json
 import sqlite3
 from typing import Any, Dict, Iterable, Optional
@@ -213,6 +214,27 @@ def register_sources_with_workspace(
         conn.close()
 
 
+def register_derived_source(
+    *,
+    source: Dict[str, Any],
+    on_transaction,
+) -> Any:
+    """Insert a derived catalog source and commit caller-owned workspace state atomically."""
+    conn = get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        _insert_source(conn, source)
+        registered_source = get_source(source["source_id"], connection=conn)
+        result = on_transaction(conn, registered_source)
+        conn.commit()
+        return result
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def list_sql_workspaces() -> list[Dict[str, Any]]:
     """Find saved PostgreSQL models even if preparation has replaced their primary source."""
     conn = get_db_connection()
@@ -223,7 +245,8 @@ def list_sql_workspaces() -> list[Dict[str, Any]]:
                    COUNT(m.source_id) AS source_count
             FROM data_workspaces w
             JOIN workspace_sources m ON m.workspace_id = w.workspace_id
-            WHERE w.workspace_kind = 'postgres'
+            LEFT JOIN dataset_activation_workspaces a ON a.workspace_id = w.workspace_id
+            WHERE w.workspace_kind = 'postgres' AND w.postgres_model_deleted = 0 AND a.workspace_id IS NULL
             GROUP BY w.workspace_id
             ORDER BY w.updated_at DESC, w.workspace_id
             """
@@ -231,6 +254,22 @@ def list_sql_workspaces() -> list[Dict[str, Any]]:
         return [dict(row) for row in rows]
     finally:
         conn.close()
+
+
+def delete_saved_postgres_model(workspace_id: str) -> bool:
+    """Delete the saved entry while retaining the working workspace and its data."""
+    with closing(get_db_connection()) as conn, conn:
+        return bool(conn.execute(
+            """
+            UPDATE data_workspaces SET postgres_model_deleted = 1
+            WHERE workspace_id = ? AND workspace_kind = 'postgres'
+              AND NOT EXISTS (
+                  SELECT 1 FROM dataset_activation_workspaces a
+                  WHERE a.workspace_id = data_workspaces.workspace_id
+              )
+            """,
+            (workspace_id,),
+        ).rowcount)
 
 
 def list_sources() -> list[Dict[str, Any]]:
@@ -698,7 +737,7 @@ def get_source_private_locator(source_id: str, *, connection=None) -> Optional[D
             conn.close()
 
 
-def get_workspace(workspace_id: str, *, connection=None) -> Optional[Dict[str, Any]]:
+def get_workspace(workspace_id: str, *, connection=None, saved_postgres_only: bool = False) -> Optional[Dict[str, Any]]:
     """Retrieve one workspace with membership isolated by workspace ID."""
     owns_connection = connection is None
     conn = connection or get_db_connection()
@@ -709,6 +748,14 @@ def get_workspace(workspace_id: str, *, connection=None) -> Optional[Dict[str, A
         ).fetchone()
         if row is None:
             return None
+        if saved_postgres_only:
+            if row['workspace_kind'] != 'postgres' or row['postgres_model_deleted']:
+                return None
+            if conn.execute(
+                "SELECT 1 FROM dataset_activation_workspaces WHERE workspace_id = ?",
+                (workspace_id,),
+            ).fetchone() is not None:
+                return None
         memberships = conn.execute(
             """
             SELECT * FROM workspace_sources

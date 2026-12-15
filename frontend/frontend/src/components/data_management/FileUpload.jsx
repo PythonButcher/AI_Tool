@@ -3,7 +3,8 @@ import axios from 'axios';
 import './FileUpload.css';
 import { WarehouseContext } from '../../context/WarehouseContext';
 import { useHelpOverlay } from '../../context/HelpOverlayContext';
-import { FaCloudUploadAlt, FaCheckCircle } from 'react-icons/fa';
+import { FaCheckCircle } from 'react-icons/fa';
+import { UploadGlyph } from '../layout/ModernActionIcons';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
 
@@ -129,7 +130,7 @@ function FileUpload({
             onDragLeave={handleDragLeave}
           >
             <div className="drop-inner">
-              <FaCloudUploadAlt className="drop-icon" />
+              <UploadGlyph size={32} className="drop-icon" />
               <div className="drop-copy">
                 <p className="drop-title">Drop file here</p>
                 <p className="drop-subtitle">{allowedExtensions.join(', ')}</p>

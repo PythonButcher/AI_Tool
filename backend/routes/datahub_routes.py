@@ -1,12 +1,14 @@
 from contextlib import closing
 from datetime import datetime
 import json
+import re
 import sqlite3
 
 from flask import Blueprint, current_app, jsonify, request
 
 from backend.db.backend_db import get_db_connection
-from backend.services import saved_datasets
+from backend.repositories.saved_dataset_repository import list_legacy_catalog_sources
+from backend.services import saved_datasets, semantic_model_builder
 from backend.services.data_catalog_lineage import (
     GovernancePolicyError,
     evaluate_dataset_readiness,
@@ -113,6 +115,78 @@ def open_working_dataset(dataset_id):
         return _saved_dataset_unavailable()
 
 
+def _semantic_model_error(exc):
+    return jsonify({'error': {'code': exc.code, 'message': str(exc), **exc.details}}), exc.status
+
+
+def _semantic_model_unavailable(exc):
+    if isinstance(exc, sqlite3.OperationalError) and getattr(exc, 'sqlite_errorname', '') in {'SQLITE_BUSY', 'SQLITE_LOCKED'}:
+        return jsonify({'error': {
+            'code': 'semantic_model_busy', 'message': 'The dataset is busy. Try the same request again.',
+        }}), 503
+    current_app.logger.exception('Semantic model operation failed')
+    return jsonify({'error': {
+        'code': 'semantic_model_unavailable', 'message': 'The semantic model could not be accessed. Try again.',
+    }}), 500
+
+
+def _semantic_model_body():
+    try:
+        return request.get_json(silent=True)
+    except RecursionError:
+        return None
+
+
+@datahub_bp.get('/datasets/<dataset_id>/semantic-models')
+def list_dataset_semantic_models(dataset_id):
+    try:
+        return jsonify(semantic_model_builder.list_models(dataset_id))
+    except semantic_model_builder.SemanticModelError as exc:
+        return _semantic_model_error(exc)
+    except sqlite3.Error as exc:
+        return _semantic_model_unavailable(exc)
+
+
+@datahub_bp.get('/datasets/<dataset_id>/semantic-models/<model_id>')
+def read_dataset_semantic_model(dataset_id, model_id):
+    revisions = request.args.getlist('revision')
+    revision = None
+    if revisions:
+        if len(revisions) == 1 and re.fullmatch(r'[1-9][0-9]{0,15}', revisions[0]):
+            revision = int(revisions[0])
+        if not semantic_model_builder.revision_number(revision):
+            return _semantic_model_error(semantic_model_builder.SemanticModelError(
+                'invalid_semantic_model_revision', 'Supply one positive model revision.', 400,
+            ))
+    try:
+        return jsonify(semantic_model_builder.read_model(dataset_id, model_id, revision))
+    except semantic_model_builder.SemanticModelError as exc:
+        return _semantic_model_error(exc)
+    except sqlite3.Error as exc:
+        return _semantic_model_unavailable(exc)
+
+
+@datahub_bp.post('/datasets/<dataset_id>/semantic-models/validate')
+def validate_dataset_semantic_model(dataset_id):
+    try:
+        return jsonify(semantic_model_builder.validate_model(dataset_id, _semantic_model_body()))
+    except semantic_model_builder.SemanticModelError as exc:
+        return _semantic_model_error(exc)
+    except sqlite3.Error as exc:
+        return _semantic_model_unavailable(exc)
+
+
+@datahub_bp.post('/datasets/<dataset_id>/semantic-models')
+def save_dataset_semantic_model(dataset_id):
+    try:
+        model, replayed = semantic_model_builder.save_model(dataset_id, _semantic_model_body())
+        return jsonify({'model': model, 'replayed': replayed}), 200 if replayed else 201
+    except semantic_model_builder.SemanticModelError as exc:
+        return _semantic_model_error(exc)
+    except sqlite3.Error as exc:
+        return _semantic_model_unavailable(exc)
+
+
 def _deserialize_dataset_record(row):
     record = dict(row)
     if record.get('source_kind') == 'sql':
@@ -137,12 +211,8 @@ def _deserialize_dataset_record(row):
 
 @datahub_bp.route('/list', methods=['GET'])
 def get_all_datasets():
-    conn = get_db_connection()
-    conn.row_factory = sqlite3.Row
-    rows = conn.execute(
-        "SELECT * FROM datahub_datasets WHERE locator_kind <> 'managed_file' OR source_kind = 'sql'"
-    ).fetchall()
-    conn.close()
+    with closing(get_db_connection()) as conn:
+        rows = list_legacy_catalog_sources(conn)
 
     datasets = [_deserialize_dataset_record(row) for row in rows]
     return jsonify(datasets), 200

@@ -19,7 +19,7 @@ const HANDLES = ['e', 's', 'se'];
 const PANEL_ICONS = { fields: TbDatabase, builder: TbAdjustments, results: TbChartBar };
 const ARROW_STEPS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
-export default function AnalyticsWorkbench({ fields, builder, results, fieldDetails, fieldActions }) {
+export default function AnalyticsWorkbench({ fields, builder, results, fieldDetails, fieldActions, embedded = false }) {
   const container = useRef(null);
   const keyboardGrip = useRef(null);
   const [width, setWidth] = useState(0);
@@ -27,9 +27,9 @@ export default function AnalyticsWorkbench({ fields, builder, results, fieldDeta
   const [editing, setEditing] = useState(false);
   const [feedback, setFeedback] = useState('');
   const stacked = width < MIN_EDIT_WIDTH;
-  const canEdit = editing && !stacked;
+  const canEdit = editing && !stacked && !embedded;
   const contents = { fields, builder, results };
-  const ordered = [...layout].sort(workbenchOrder);
+  const ordered = embedded ? defaultWorkbenchLayout() : [...layout].sort(workbenchOrder);
 
   useLayoutEffect(() => {
     const element = container.current;
@@ -80,30 +80,7 @@ export default function AnalyticsWorkbench({ fields, builder, results, fieldDeta
   }));
   const saveGrid = next => commit(applyWorkbenchGrid(layout, next));
 
-  return <div ref={container} className={`analytics-workbench${stacked ? ' analytics-workbench--stacked' : ''}${canEdit ? ' is-editing' : ''}`}>
-    <div className="analytics-workbench-toolbar">
-      <span className="analytics-workbench-context"><TbLayoutDashboard aria-hidden="true" /> Workspace layout</span>
-      {canEdit && <span className="analytics-workbench-instructions">Drag the grips to move panels. Pull an edge to resize.</span>}
-      <div className="analytics-workbench-tools">
-        {canEdit && <button type="button" title="Restore default sizes and positions and unlock panels" onClick={() => commit(defaultWorkbenchLayout(), 'Default workspace layout restored.')}>
-          <TbRotateClockwise aria-hidden="true" /> Reset layout
-        </button>}
-        <button type="button" className={canEdit ? 'is-primary' : ''} disabled={stacked}
-          title={stacked ? 'Widen the workspace to arrange panels' : undefined}
-          onClick={() => { setEditing(value => !value); setFeedback(''); }}>
-          {canEdit ? <TbCheck aria-hidden="true" /> : <TbLayoutDashboard aria-hidden="true" />}
-          {canEdit ? 'Done' : 'Edit layout'}
-        </button>
-      </div>
-    </div>
-    {stacked && width > 0 && <p className="analytics-workbench-compact-hint">Widen the workspace to arrange panels.</p>}
-    <span className="analytics-workbench-announcement" aria-live="polite">{feedback}</span>
-    <GridLayout className="analytics-workbench-grid" layout={grid} width={Math.max(width, MIN_EDIT_WIDTH)} cols={WORKBENCH_COLUMNS}
-      rowHeight={ROW_HEIGHT} maxRows={WORKBENCH_ROWS} margin={MARGIN} containerPadding={PADDING} compactType={null} preventCollision
-      isDraggable={canEdit} isResizable={canEdit} draggableHandle=".analytics-workbench-grip" resizeHandles={HANDLES}
-      style={{ '--analytics-workbench-step-x': `${(width + GUTTER) / WORKBENCH_COLUMNS}px`, '--analytics-workbench-step-y': `${CELL_Y}px` }}
-      onDragStop={saveGrid} onResizeStop={saveGrid}>
-      {ordered.map((item, index) => {
+  const panels = ordered.map((item, index) => {
         const panel = WORKBENCH_PANELS.find(entry => entry.id === item.i);
         const Icon = PANEL_ICONS[item.i];
         const Lock = item.locked ? TbLock : TbLockOpen;
@@ -127,7 +104,34 @@ export default function AnalyticsWorkbench({ fields, builder, results, fieldDeta
           </header>
           <div className="analytics-workbench-panel-body" tabIndex={stacked ? undefined : 0} role="group" aria-label={`${panel.title} content`}>{contents[item.i]}</div>
         </section>;
-      })}
+  });
+
+  if (embedded) return <div ref={container} className="analytics-workbench analytics-workbench--embedded">{panels}</div>;
+
+  return <div ref={container} className={`analytics-workbench${stacked ? ' analytics-workbench--stacked' : ''}${canEdit ? ' is-editing' : ''}`}>
+    <div className="analytics-workbench-toolbar">
+      <span className="analytics-workbench-context"><TbLayoutDashboard aria-hidden="true" /> Workspace layout</span>
+      {canEdit && <span className="analytics-workbench-instructions">Drag the grips to move panels. Pull an edge to resize.</span>}
+      <div className="analytics-workbench-tools">
+        {canEdit && <button type="button" title="Restore default sizes and positions and unlock panels" onClick={() => commit(defaultWorkbenchLayout(), 'Default workspace layout restored.')}>
+          <TbRotateClockwise aria-hidden="true" /> Reset layout
+        </button>}
+        <button type="button" className={canEdit ? 'is-primary' : ''} disabled={stacked}
+          title={stacked ? 'Widen the workspace to arrange panels' : undefined}
+          onClick={() => { setEditing(value => !value); setFeedback(''); }}>
+          {canEdit ? <TbCheck aria-hidden="true" /> : <TbLayoutDashboard aria-hidden="true" />}
+          {canEdit ? 'Done' : 'Edit layout'}
+        </button>
+      </div>
+    </div>
+    {stacked && width > 0 && <p className="analytics-workbench-compact-hint">Widen the workspace to arrange panels.</p>}
+    <span className="analytics-workbench-announcement" aria-live="polite">{feedback}</span>
+    <GridLayout className="analytics-workbench-grid" layout={grid} width={Math.max(width, MIN_EDIT_WIDTH)} cols={WORKBENCH_COLUMNS}
+      rowHeight={ROW_HEIGHT} maxRows={WORKBENCH_ROWS} margin={MARGIN} containerPadding={PADDING} compactType={null} preventCollision
+      isDraggable={canEdit} isResizable={canEdit} draggableHandle=".analytics-workbench-grip" resizeHandles={HANDLES}
+      style={{ '--analytics-workbench-step-x': `${(width + GUTTER) / WORKBENCH_COLUMNS}px`, '--analytics-workbench-step-y': `${CELL_Y}px` }}
+      onDragStop={saveGrid} onResizeStop={saveGrid}>
+      {panels}
     </GridLayout>
   </div>;
 }

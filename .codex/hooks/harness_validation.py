@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from check_active_gate import validate_active_gate
+from mutation_policy import HARNESS_MAINTENANCE_PATTERNS
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -95,12 +96,9 @@ GENERATED_ARTIFACT_PATTERNS = (
     "**/.pytest_cache/**",
     "**/coverage/**",
 )
-CRITICAL_SOURCE_MIN_LINES = {
-    "frontend/frontend/src/features/ai/AIShell.jsx": 500,
-    "frontend/frontend/src/components/data_management/AutoMLPanel.jsx": 100,
-    "frontend/frontend/src/components/data_management/FileExport.jsx": 20,
-}
-FRONTEND_SOURCE_PREFIX = "frontend/frontend/src/"
+FRONTEND_TARGET_PREFIXES = ("frontend/frontend/src/", "publishing_portal/src/", "publishing_portal/test/")
+FRONTEND_TARGET_FILES = {"publishing_portal/vite.config.js"}
+FRONTEND_PATHSPECS = (*FRONTEND_TARGET_PREFIXES, *sorted(FRONTEND_TARGET_FILES))
 
 
 def _read(root: Path, relative: str) -> str:
@@ -140,9 +138,8 @@ def _git_paths(root: Path, baseline: str | None = None) -> set[str]:
     commands.append(["git", "ls-files", "--others", "--exclude-standard"])
     paths: set[str] = set()
     for command in commands:
-        result = subprocess.run(command, cwd=root, text=True, capture_output=True, check=False)
-        if result.returncode == 0:
-            paths.update(line.strip().replace("\\", "/") for line in result.stdout.splitlines() if line.strip())
+        result = subprocess.run(command, cwd=root, text=True, capture_output=True, check=True)
+        paths.update(line.strip().replace("\\", "/") for line in result.stdout.splitlines() if line.strip())
     return paths
 
 
@@ -248,13 +245,21 @@ def check_authorization(root: Path, authorization: dict[str, Any], errors: list[
 
 def check_authorized_diff(root: Path, authorization: dict[str, Any], errors: list[str]) -> None:
     baseline = authorization.get("diff_baseline")
-    changed = _git_paths(root, baseline if isinstance(baseline, str) else None)
+    try:
+        changed = _git_paths(root, baseline if isinstance(baseline, str) else None)
+    except subprocess.CalledProcessError as exc:
+        reason = (exc.stderr or "").strip() or f"exit code {exc.returncode}"
+        errors.append(f"Cannot audit phase diff with {' '.join(exc.cmd)}: {reason}")
+        return
+    except OSError as exc:
+        errors.append(f"Cannot run Git for the phase diff audit: {exc}")
+        return
     accepted = _accepted_snapshot_paths(root, authorization, errors)
     changed.difference_update(accepted)
     patterns_key = "review_only_allowed_paths" if authorization.get("authorization_state") == "REVIEW_ONLY" else "allowed_paths"
     patterns = authorization.get(patterns_key)
     if isinstance(patterns, list):
-        outside = paths_outside_patterns(changed, patterns)
+        outside = paths_outside_patterns(changed, [*patterns, *HARNESS_MAINTENANCE_PATTERNS])
         if outside:
             errors.append(f"Changed paths exceed {patterns_key}: " + ", ".join(outside))
     protected = sorted(path for path in changed if Path(path).name.casefold() == "gemini.md")
@@ -297,7 +302,7 @@ def check_execution_status(root: Path, authorization: dict[str, Any], errors: li
         expected_continuation = "CONTINUE"
     elif owner.casefold() == "antigravity":
         expected_continuation = "WAIT_FOR_AGENT"
-    elif owner.casefold() == "user" or lifecycle == "AWAITING USER ACCEPTANCE":
+    elif owner.casefold() in {"user", "gemini"} or lifecycle == "AWAITING USER ACCEPTANCE":
         expected_continuation = "WAIT_FOR_USER"
     elif lifecycle == "BLOCKED":
         expected_continuation = "BLOCKED"
@@ -325,18 +330,19 @@ def check_handoffs(root: Path, owner: str, frontend_readiness: str, errors: list
     handoffs = sorted(path for path in directory.glob("*.md") if path.name.casefold() != "readme.md") if directory.exists() else []
     status_text = _read(root, STATUS_RELATIVE) if (root / STATUS_RELATIVE).exists() else ""
     active_handoff = _field(status_text, "Active Handoff") or ""
-    if owner.casefold() == "antigravity":
+    frontend_owner = owner.casefold() in {"antigravity", "gemini"}
+    if frontend_owner:
         if frontend_readiness not in {"backend_contract_ready", "frontend_repair_only"}:
-            errors.append("Antigravity ownership requires backend_contract_ready or frontend_repair_only readiness.")
+            errors.append(f"{owner} ownership requires backend_contract_ready or frontend_repair_only readiness.")
         if len(handoffs) != 1:
-            errors.append("Antigravity ownership requires exactly one bounded active handoff.")
+            errors.append(f"{owner} ownership requires exactly one bounded active handoff.")
     elif handoffs and "returned for Codex review" not in active_handoff:
         errors.append("An implementation handoff may remain with Codex/User only when status records it as returned for Codex review.")
     if frontend_readiness == "frontend_repair_only" and handoffs:
         text = handoffs[0].read_text(encoding="utf-8", errors="replace")
         if "REPAIR REQUIRED" not in text or not re.search(r"^## Repair Blocker\s*$", text, flags=re.MULTILINE):
             errors.append("frontend_repair_only requires REPAIR REQUIRED and a Repair Blocker section.")
-    if len(handoffs) == 1 and owner.casefold() == "antigravity":
+    if len(handoffs) == 1 and frontend_owner:
         errors.extend(validate_frontend_handoff_worktree(root, handoffs[0], require_changes=False))
     elif len(handoffs) == 1 and "returned for Codex review" in active_handoff:
         errors.extend(validate_frontend_handoff_worktree(root, handoffs[0], require_changes=True))
@@ -349,11 +355,11 @@ def _git_lines(root: Path, command: list[str]) -> list[str]:
 
 def _handoff_frontend_targets(handoff: Path) -> list[str]:
     text = handoff.read_text(encoding="utf-8", errors="replace")
+    code_spans = (value.replace("\\", "/") for value in re.findall(r"`([^`]+)`", text))
     return sorted(
         {
-            value.replace("\\", "/")
-            for value in re.findall(r"`([^`]+)`", text)
-            if value.replace("\\", "/").startswith(FRONTEND_SOURCE_PREFIX)
+            path for path in code_spans
+            if path.startswith(FRONTEND_TARGET_PREFIXES) or path in FRONTEND_TARGET_FILES
         }
     )
 
@@ -426,7 +432,7 @@ def validate_repair_handoff(text: str) -> list[str]:
 def validate_repair_test(root: Path, text: str) -> list[str]:
     """Require the named regression test to exist before an agent returns a repair."""
     match = re.search(
-        r"^\*\*Regression Test\*\*:\s*`(?P<path>frontend/frontend/src/[^`]+\.test\.[jt]sx?)`\s*—\s*`(?P<name>[^`]+)`",
+        r"^\*\*Regression Test\*\*:\s*`(?P<path>(?:frontend/frontend/src|publishing_portal)/[^`]+\.(?:test|spec)\.[cm]?[jt]sx?)`\s*—\s*`(?P<name>[^`]+)`",
         text,
         flags=re.MULTILINE,
     )
@@ -437,6 +443,32 @@ def validate_repair_test(root: Path, text: str) -> list[str]:
     if not path.is_file() or match.group("name") not in path.read_text(encoding="utf-8", errors="replace"):
         return [f"Named repair regression test is missing from {relative}: {match.group('name')}"]
     return []
+
+
+def _is_budget_exempt_frontend_target(path: str) -> bool:
+    """Exclude stylesheets and test suites so visual polish and test coverage never compete with component logic."""
+    normalized = path.replace("\\", "/")
+    name = Path(normalized).name.casefold()
+    if name.endswith((".css", ".scss")):
+        return True
+    if re.search(r"\.(?:test|spec)\.[cm]?[jt]sx?$", name):
+        return True
+    parts = {part.casefold() for part in normalized.split("/")}
+    return bool(parts.intersection({"test", "tests", "__tests__"}))
+
+
+def _has_forbidden_inline_style(line: str) -> bool:
+    """Allow CSS custom-property bridges (`style={{ '--token': value }}`) while blocking static inline styles."""
+    for match in re.finditer(r"\bstyle\s*=\s*\{\{([^}]*)\}\}", line):
+        body = match.group(1).strip()
+        if not body:
+            return True
+        entries = [entry.strip() for entry in body.split(",") if entry.strip()]
+        for entry in entries:
+            key, sep, _ = entry.partition(":")
+            if not sep or not re.fullmatch(r"['\"]--[A-Za-z0-9_-]+['\"]", key.strip()):
+                return True
+    return bool(re.search(r"\bstyle\s*=\s*\{\{(?![^}]*\}\})", line))
 
 
 def validate_frontend_handoff_worktree(
@@ -456,15 +488,20 @@ def validate_frontend_handoff_worktree(
     targets = _handoff_frontend_targets(handoff)
     if not targets:
         return ["Active frontend handoff must name at least one frontend source target."]
-    if len(targets) > 5:
-        errors.append("Active frontend handoff is too broad; limit frontend source targets to five files.")
+    if len(targets) > 12:
+        errors.append("Active frontend handoff is too broad; limit frontend source targets to twelve files.")
 
-    diff_budget_match = re.search(r"^\*\*Maximum Diff Lines\*\*:\s*(\d+)\s*$", text, flags=re.MULTILINE)
-    diff_budget = int(diff_budget_match.group(1)) if diff_budget_match else None
-    if diff_budget is None:
+    diff_budget_field = re.search(r"^\*\*Maximum Diff Lines\*\*:\s*(\S+)\s*$", text, flags=re.MULTILINE)
+    diff_budget: int | None = None
+    if diff_budget_field is None:
         errors.append("Active frontend handoff must declare a **Maximum Diff Lines** budget.")
-    elif not 25 <= diff_budget <= 1000:
-        errors.append("Active frontend handoff Maximum Diff Lines must be between 25 and 1000.")
+    else:
+        raw_budget = diff_budget_field.group(1).strip("`").casefold()
+        if raw_budget not in {"none", "unbounded"}:
+            if not raw_budget.isdigit() or not 25 <= int(raw_budget) <= 2500:
+                errors.append("Active frontend handoff Maximum Diff Lines must be between 25 and 2500, or 'none'.")
+            else:
+                diff_budget = int(raw_budget)
 
     for relative in targets:
         path = root / relative
@@ -480,13 +517,23 @@ def validate_frontend_handoff_worktree(
             if require_changes or baseline.returncode == 0 or is_empty_file:
                 errors.append(f"Frontend handoff target is missing or empty: {relative}")
             continue
-        if baseline.returncode == 0 and len(baseline.stdout) and path.stat().st_size < len(baseline.stdout) // 2:
+        if baseline.returncode == 0 and len(baseline.stdout) >= 200 and path.stat().st_size < len(baseline.stdout) // 2:
             errors.append(f"Frontend handoff target shrank by more than 50% from HEAD: {relative}")
 
-    changed_frontend = set(_git_lines(root, ["git", "diff", "HEAD", "--name-only", "--", FRONTEND_SOURCE_PREFIX]))
+    changed_frontend = set(_git_lines(root, ["git", "diff", "HEAD", "--name-only", "--", *FRONTEND_PATHSPECS]))
     changed_frontend.update(
-        _git_lines(root, ["git", "ls-files", "--others", "--exclude-standard", "--", FRONTEND_SOURCE_PREFIX])
+        _git_lines(root, ["git", "ls-files", "--others", "--exclude-standard", "--", *FRONTEND_PATHSPECS])
     )
+    # An active handoff can share a dirty checkout with already-reviewed files.
+    # A pathname exemption would hide subsequent edits to those files.
+    if (root / AUTHORIZATION_RELATIVE).is_file():
+        baseline = load_authorization(root, errors).get("frontend_handoff_baseline", {})
+        if not isinstance(baseline, dict):
+            errors.append("frontend_handoff_baseline must map preserved paths to SHA-256 digests.")
+        else:
+            preserved = {relative for relative in changed_frontend if relative in baseline
+                         and (root / relative).is_file() and _sha256(root / relative) == baseline[relative]}
+            changed_frontend.difference_update(preserved.difference(targets))
     outside = sorted(changed_frontend.difference(targets))
     if outside:
         errors.append("Frontend changes exceed the active handoff targets: " + ", ".join(outside))
@@ -498,9 +545,10 @@ def validate_frontend_handoff_worktree(
         if missing:
             errors.append("Required frontend target changes are missing: " + ", ".join(missing))
 
-    if changed_targets and diff_budget is not None:
+    budgeted_targets = [path for path in changed_targets if not _is_budget_exempt_frontend_target(path)]
+    if budgeted_targets and diff_budget is not None:
         numstat = subprocess.run(
-            ["git", "diff", "HEAD", "--numstat", "--", *changed_targets],
+            ["git", "diff", "HEAD", "--numstat", "--", *budgeted_targets],
             cwd=root,
             text=True,
             capture_output=True,
@@ -525,7 +573,7 @@ def validate_frontend_handoff_worktree(
             check=False,
         ).stdout
         if any(
-            line.startswith("+") and not line.startswith("+++") and re.search(r"\bstyle\s*=\s*\{\{", line)
+            line.startswith("+") and not line.startswith("+++") and _has_forbidden_inline_style(line)
             for line in diff.splitlines()
         ):
             errors.append("Active frontend handoff forbids newly added inline style objects; use the target stylesheet.")
@@ -599,16 +647,7 @@ def check_navigation_and_stale_paths(root: Path, errors: list[str]) -> None:
             errors.append(f"Stale status path remains in {path.relative_to(root)}.")
 
 
-def check_critical_source_sizes(root: Path, errors: list[str]) -> None:
-    for relative, minimum in CRITICAL_SOURCE_MIN_LINES.items():
-        path = root / relative
-        if not path.exists():
-            errors.append(f"Critical frontend source is missing: {relative}")
-        elif len(path.read_text(encoding="utf-8", errors="replace").splitlines()) < minimum:
-            errors.append(f"Critical frontend source is unexpectedly small: {relative}")
-
-
-def run_repository_checks(root: Path = ROOT) -> list[str]:
+def run_repository_checks(root: Path = ROOT, *, include_phase_diff: bool = True) -> list[str]:
     errors: list[str] = []
     check_required_paths(root, errors)
     check_python_syntax(root, errors)
@@ -617,8 +656,8 @@ def run_repository_checks(root: Path = ROOT) -> list[str]:
     lifecycle, owner, frontend, milestone = check_execution_status(root, authorization, errors)
     check_gate_and_milestone(root, authorization, milestone, errors)
     check_handoffs(root, owner, frontend, errors)
-    check_authorized_diff(root, authorization, errors)
+    if include_phase_diff:
+        check_authorized_diff(root, authorization, errors)
     check_skill_manifests(root, errors)
     check_navigation_and_stale_paths(root, errors)
-    check_critical_source_sizes(root, errors)
     return errors

@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import GridLayout, { WidthProvider } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import {
-  FaArrowRight, FaChartBar, FaChartLine, FaChevronDown, FaCopy, FaEdit, FaExternalLinkAlt, FaEye, FaFilter,
-  FaGripVertical, FaHashtag, FaHeading, FaLock, FaMagic, FaPlus, FaStickyNote, FaSyncAlt, FaTimes,
+  FaArrowRight, FaBookmark, FaChartBar, FaChartLine, FaChevronDown, FaCopy, FaEdit, FaExternalLinkAlt, FaEye, FaFilter,
+  FaGripVertical, FaHashtag, FaHeading, FaLock, FaMagic, FaPlus, FaStickyNote, FaSyncAlt, FaTable, FaTimes,
 } from 'react-icons/fa';
 import AnalyticsResult from './AnalyticsResult';
 import AnalyticsNote from './AnalyticsNote';
@@ -51,9 +51,9 @@ function Tile({ item, filters, attachments, refresh, onInvestigate, onCrossFilte
     {item.requiresSourceReview && <p className="analytics-error" role="alert">Imported source needs review. Open this tile in Analysis and select its dataset.</p>}
     <div className="analytics-tile-meta">
       <span className={`analytics-tile-badge ${validLive ? 'is-live' : ''}`}>
-        {validLive ? 'Live result' : result ? 'Cached result' : 'Live query'}{filters.length ? ` · ${filters.length} filters` : ''}
+        {validLive ? 'Live result' : result ? 'Cached result' : 'Live query'}{filters.length ? ` · ${filters.length} ${filters.length === 1 ? 'filter' : 'filters'}` : ''}
       </span>
-      <button type="button" className="analytics-icon-pill" onClick={() => onInvestigate(item, filters, validLive ? result : null)}><FaExternalLinkAlt /><span>Investigate</span></button>
+      <button type="button" className="analytics-icon-pill" onClick={() => onInvestigate(item, filters, validLive ? result : null)}><FaExternalLinkAlt aria-hidden="true" /><span>Investigate in Analysis</span></button>
     </div>
     {result && <AnalyticsResult config={item.analysis} result={result} compact onSelect={validLive ? rule => onCrossFilter({
       sourceId: item.analysis.source.id, sourceKind: item.analysis.source.kind, sourceName: item.analysis.source.name, rule,
@@ -85,23 +85,59 @@ function Tile({ item, filters, attachments, refresh, onInvestigate, onCrossFilte
   </>;
 }
 
-function DashboardBlueprint({ source, fields, sourceLoading, canGenerateOverview, onGenerateOverview, onNewAnalysis, addText }) {
+function DashboardAddTile({ onAddExisting, onBuildVisual, onAddText }) {
+  const menu = useRef(null);
+  const trigger = useRef(null);
+
+  useEffect(() => {
+    const dismiss = event => {
+      if (menu.current?.open && !menu.current.contains(event.target)) menu.current.open = false;
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, []);
+
+  const close = () => {
+    menu.current.open = false;
+    trigger.current.focus();
+  };
+  return <details className="analytics-add-tile" ref={menu} onKeyDown={event => {
+    if (event.key === 'Escape' && menu.current.open) {
+      event.stopPropagation();
+      close();
+    }
+  }}>
+    <summary ref={trigger}><FaPlus aria-hidden="true" /><span>Add tile</span><FaChevronDown aria-hidden="true" /></summary>
+    <div className="analytics-switcher-menu analytics-add-tile-menu">
+      {[
+        ['Add existing visual', FaBookmark, onAddExisting],
+        ['Build a chart', FaChartBar, () => onBuildVisual()],
+        ['Build a table', FaTable, () => onBuildVisual('table')],
+        ['Build a KPI', FaHashtag, () => onBuildVisual('kpi')],
+        ['Add note', FaStickyNote, () => onAddText('text')],
+        ['Add section', FaHeading, () => onAddText('section')],
+      ].map(([label, Icon, action]) => <button key={label} type="button" onClick={() => {
+        close();
+        action();
+      }}><Icon aria-hidden="true" /><span>{label}</span></button>)}
+    </div>
+  </details>;
+}
+
+function DashboardBlueprint({ source, fields, sourceLoading, canGenerateOverview, onGenerateOverview, onBuildVisual, addActions }) {
   const starters = canGenerateOverview ? overviewTiles(source, fields) : [];
   const metrics = starters.filter(tile => tile.itemType === 'kpi');
   const charts = starters.filter(tile => tile.itemType === 'chart');
-  const startSlot = (starter, view, title) => onNewAnalysis(view, title, starter?.analysis);
+  const startSlot = (starter, view, title) => onBuildVisual(view, title, starter?.analysis);
   const metricLabels = ['Records', 'Primary measure', 'Supporting measure'];
 
   return <div className="analytics-blueprint">
     <div className="analytics-board-intro">
       <div>
         <h1>Build your dashboard</h1>
-        <p>{source ? 'Generate an overview or choose a slot to build a tile.' : 'Choose a dataset to generate an overview, or start with a blank tile.'}</p>
+        <p>Add a saved visual, build a tile, or generate an overview from a dataset.</p>
       </div>
-      <div className="analytics-actions">
-        <button type="button" onClick={() => addText('text')}><FaStickyNote /> Add notes</button>
-        <button type="button" onClick={() => addText('section')}><FaHeading /> Add section</button>
-      </div>
+      <div className="analytics-actions">{addActions}</div>
     </div>
     <div className="analytics-blueprint-grid">
       {metricLabels.map((label, index) => (
@@ -177,35 +213,46 @@ export function AnalyticsDashboardFilters({ board, source, fields, onChange }) {
   </form>;
 }
 
-export default function AnalyticsDashboard({ board, attachments, onChange, onInvestigate, onNewAnalysis, selectedTile, onSelectTile,
+export default function AnalyticsDashboard({ board, attachments, onChange, onInvestigate, onBuildVisual, onAddExisting, selectedTile, onSelectTile,
   source, fields, sourceLoading, canGenerateOverview, onGenerateOverview, refresh, onRefresh, onOpenFilters,
   filtersOpen, onAddText, onSelectMode }) {
+  const surface = useRef(null);
+  const [compact, setCompact] = useState(false);
+  const hasTiles = board.items.length > 0;
+  useLayoutEffect(() => {
+    const element = surface.current;
+    if (!element) return undefined;
+    const measure = () => {
+      const width = element.clientWidth;
+      setCompact(width > 0 && width <= 480);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hasTiles]);
+
   const filters = board.state.analyticsFilters || [];
   const setFilters = next => onChange({ ...board, state: { ...board.state, analyticsFilters: next } });
   const nextRow = Math.max(0, ...board.items.map(item => (item.layout?.y || 0) + (item.layout?.h || 6)));
   const isView = board.state.mode === 'view';
+  const canArrange = !compact && !isView;
   const liveTiles = board.items.filter(item => item.analysis && !item.requiresSourceReview);
+  const orderedItems = compact ? [...board.items].sort((left, right) =>
+    (left.layout?.y ?? 0) - (right.layout?.y ?? 0) || (left.layout?.x ?? 0) - (right.layout?.x ?? 0)) : board.items;
 
-  if (!board.items.length) return <DashboardBlueprint source={source} fields={fields} sourceLoading={sourceLoading} canGenerateOverview={canGenerateOverview}
-    onGenerateOverview={onGenerateOverview} onNewAnalysis={onNewAnalysis} addText={onAddText} />;
+  if (!hasTiles) return <DashboardBlueprint source={source} fields={fields} sourceLoading={sourceLoading} canGenerateOverview={canGenerateOverview}
+    onGenerateOverview={onGenerateOverview} onBuildVisual={onBuildVisual}
+    addActions={<DashboardAddTile onAddExisting={onAddExisting} onBuildVisual={onBuildVisual} onAddText={onAddText} />} />;
 
-  return <div className={`analytics-dashboard ${isView ? 'is-view' : ''}`}>
+  return <div ref={surface} className={`analytics-dashboard ${isView ? 'is-view' : ''}`}>
     <div className="analytics-dashboard-toolbar" aria-label="Dashboard canvas actions">
       <div className="analytics-actions">
-        {!isView && <details className="analytics-add-tile">
-          <summary><FaPlus /><span>Add tile</span><FaChevronDown /></summary>
-          <div className="analytics-switcher-menu">
-            {[
-              ['Chart', FaChartBar, () => onNewAnalysis()],
-              ['KPI', FaHashtag, () => onNewAnalysis('kpi')],
-              ['Note', FaStickyNote, () => onAddText('text')],
-              ['Section', FaHeading, () => onAddText('section')],
-            ].map(([label, Icon, action]) => <button key={label} type="button" onClick={event => {
-              event.currentTarget.closest('details').open = false;
-              action();
-            }}><Icon /> {label}</button>)}
-          </div>
-        </details>}
+        {!isView && <DashboardAddTile onAddExisting={onAddExisting} onBuildVisual={onBuildVisual} onAddText={onAddText} />}
         <button type="button" className={`analytics-icon-pill ${filtersOpen ? 'is-selected' : ''}`} onClick={onOpenFilters}
           aria-expanded={filtersOpen} disabled={!liveTiles.length && !filters.length}><FaFilter /> Filters {filters.length || ''}</button>
       </div>
@@ -213,7 +260,7 @@ export default function AnalyticsDashboard({ board, attachments, onChange, onInv
         <button type="button" className="analytics-icon-btn" aria-label="Refresh live tiles" title="Refresh live tiles" disabled={!liveTiles.length}
           onClick={onRefresh}><FaSyncAlt /></button>
         <div className="analytics-mode-switch" role="group" aria-label="Board editing mode">
-          <button type="button" aria-pressed={!isView} onClick={() => onSelectMode('edit')}><FaEdit /> Edit layout</button>
+          <button type="button" aria-pressed={!isView} onClick={() => onSelectMode('edit')}><FaEdit /> {compact ? 'Edit board' : 'Edit layout'}</button>
           <button type="button" aria-pressed={isView} onClick={() => onSelectMode('view')}><FaEye /> View</button>
         </div>
       </div>
@@ -233,23 +280,24 @@ export default function AnalyticsDashboard({ board, attachments, onChange, onInv
 
 
     <Grid
-      className="analytics-grid"
+      className={`analytics-grid${compact ? ' analytics-grid--stacked' : ''}`}
       cols={12}
       rowHeight={42}
       margin={[12, 12]}
       containerPadding={[0, 0]}
       draggableHandle=".analytics-tile-handle"
       draggableCancel=".analytics-tile-actions"
-      isDraggable={!isView}
-      isResizable={!isView}
+      isDraggable={canArrange}
+      isResizable={canArrange}
       layout={board.items.map((item, index) => ({ i: item.id, x: item.layout?.x || 0, y: item.layout?.y ?? index * 6, w: item.layout?.w || 6, h: item.layout?.h || 6, minW: 2, minH: 2, static: !!item.locked }))}
       onDragStop={layout => onChange({ ...board, items: board.items.map(item => ({ ...item, layout: { ...item.layout, ...layout.find(l => l.i === item.id) } })) })}
       onResizeStop={layout => onChange({ ...board, items: board.items.map(item => ({ ...item, layout: { ...item.layout, ...layout.find(l => l.i === item.id) } })) })}
     >
-      {board.items.map(item => (
-        <article key={item.id} className={`analytics-tile analytics-tile--${item.itemType} ${selectedTile === item.id ? 'is-selected' : ''}`}>
+      {orderedItems.map(item => (
+        <article key={item.id} data-analytics-tile={item.id} tabIndex={-1}
+          className={`analytics-tile analytics-tile--${item.itemType} ${selectedTile === item.id ? 'is-selected' : ''}`}>
           <header className="analytics-tile-handle">
-            {!isView && <FaGripVertical className="analytics-grip-icon" />}
+            {canArrange && <FaGripVertical className="analytics-grip-icon" />}
             <strong>{item.title}</strong>
             {item.locked && <FaLock className="analytics-grip-icon" title="Tile position locked" />}
             {!isView && <div className="analytics-tile-actions">

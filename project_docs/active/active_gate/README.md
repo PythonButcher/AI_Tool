@@ -1,48 +1,39 @@
-Goal: Open a Business Object record in a new Analytics analysis scoped to that exact record.
+Goal: Make Power Query usable for a selected table in a multi-table PostgreSQL model, from preview through apply, save, and reopen.
 
 ## User Outcome
 
-A user can open a selected Business Object record in Analytics, see its name and relationship scope, and group and measure the associated rows. The analysis they were editing stays available.
+Users can prepare any eligible imported table in Power Query and keep the full model and its relationships when they apply the recipe.
 
 ## Scope
 
-**Current Step**: Step 1: Implement and verify exact record scope
+**Current Step**: Step 1: Deliver and verify multi-table PostgreSQL Power Query
 
-**Target Files**: `backend/services/business_object_records.py`, `backend/services/relationship_execution.py`, `backend/analytics/query.py`, `backend/routes/data_workspaces.py`, `tests/test_business_objects.py`, `tests/test_analytics_query.py`, and the Business Objects and Analytics contracts.
+**Target Files**: PostgreSQL import and saved-data Refine services, model persistence, the Devstream Power Query entry points and editor, relevant contracts, and focused tests. See the full-stack assignment for the starting files.
 
-**Step Acceptance**: Resolve the saved workspace, object, and typed key on the server. Restrict the analysis to that record and its selected, verified relationships. Use the object source as the record anchor even when it is a lookup source. Refuse changed, missing, ambiguous, or blocked scope visibly.
+**Step Acceptance**: Select, preview, and apply a recipe to a non-primary table in Devstream. Save and reopen the full prepared model and prove relationship totals against SQL. Keep the current one-table workflow passing.
 
-**Step Verification**: Exercise the normal Analytics query endpoint with Acme and its Orders, Equipment and Maintenance, a second customer with excluded orders, and stale or denied scope. Reconcile an Acme grouped order sum of 20 to the selected order rows.
+**Step Verification**: Run the disposable PostgreSQL and SQLite tests, focused React tests, production build, and synthetic end-to-end flow in the full-stack assignment.
 
-**Next Step**: Step 2: Connect the selected record to a new Analytics draft
+**Next Step**: Codex reviews the complete Gemini return before user browser acceptance.
 
-**Continuation Rule**: CONTINUE through the backend scope and focused verification.
+**Continuation Rule**: The user starts Gemini in the designated desktop chat. Gemini owns both backend and frontend implementation and carries the work through all milestones in the assignment.
 
-**Stop Condition**: Transfer ownership through one bounded frontend handoff once the Analytics record source contract and failure behavior are verified.
+**Stop Condition**: Gemini returns the integrated feature and verification evidence, or identifies a concrete blocker that prevents further implementation.
 
-- [ ] **Step 1: Implement and verify exact record scope** — [IN PROGRESS]
-- [ ] **Step 2: Connect the selected record to a new Analytics draft** — [PENDING]
-- [ ] **Step 3: Verify the complete workflow** — [PENDING]
+- [ ] **Step 1: Deliver and verify multi-table PostgreSQL Power Query** — [IN PROGRESS]
 
 ## Contracts
 
-- [Business Objects](../business_objects/README.md)
-- [Analytics workspace](../contracts/analytics_workspace.md)
-- [Workspace identity and scope](../contracts/multiple_data_source_workspace.md)
-- [Relationship execution](../contracts/multiple_data_source_relationships.md)
-- [Dataset governance](../contracts/data_catalog_lineage.md)
+Use the [Gemini full-stack assignment](../postgres_multi_table_power_query.md), [PostgreSQL workspace contract](../contracts/postgres_workspace.md), and [saved dataset contract](../saved_datasets/README.md). Gemini defines and verifies the table-level preview and apply contract before wiring React.
 
 ## Acceptance
 
-Acme opens with a visible record identity and group scope. Its total matches only Acme's orders. Equipment uses the same path with its own key and Maintenance relationship. The current Analytics draft remains available, and invalid scope produces a visible refusal.
+Connect `cases`, `case_status`, and `payments`. Prepare `payments` in Power Query, apply, save, and reopen. The prepared model retains all three tables, `cases` remains primary, and payment totals match SQL. Attempting to drop a join key identifies the affected relationship and leaves the existing model usable.
 
 ## Verification
 
-- `python -m pytest -q tests/test_analytics_query.py tests/test_business_objects.py tests/test_relationship_execution.py tests/test_saved_datasets.py`
-- `python -m py_compile backend/analytics/query.py backend/services/business_object_records.py backend/services/relationship_execution.py backend/routes/data_workspaces.py`
-- `python .codex/hooks/ci_harness_check.py`
-- `git diff --check`
+Run the disposable PostgreSQL suites and focused React tests listed in the assignment, `npm --prefix frontend/frontend run build`, `python .codex/hooks/agent_harness_check.py --phase-diff`, and `git diff --check`.
 
 ## Owner And Control Return
 
-Codex owns the backend scope and tests. Antigravity takes the frontend integration from a verified contract. The user owns final browser acceptance in chat.
+The user launches the designated Gemini desktop chat. Gemini owns delivery across server, persistence and React. Codex reviews the returned implementation. The user owns final browser acceptance.

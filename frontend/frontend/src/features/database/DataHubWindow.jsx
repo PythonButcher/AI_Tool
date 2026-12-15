@@ -1,8 +1,11 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import axios from 'axios';
-import { FaArrowRight, FaDatabase, FaSearch } from 'react-icons/fa';
+import { FaArrowRight, FaDatabase, FaFileExport, FaSearch } from 'react-icons/fa';
 import { WarehouseContext } from '../../context/WarehouseContext';
+import { useDatastreamAccount } from '../../components/layout/DatastreamAccount';
+import { UploadGlyph } from '../../components/layout/ModernActionIcons';
+import ReportPublishDialog from '../publishing/ReportPublishDialog';
 import './DataHubWindow.css';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
@@ -32,9 +35,16 @@ function errorMessage(error, fallback) {
   return typeof responseError === 'string' ? responseError : responseError?.message || fallback;
 }
 
-function DatasetDetails({ source }) {
+function DatasetDetails({ source, onModelDataset, onPublishReport }) {
+  const account = useDatastreamAccount();
   const sourceHeading = useRef(null);
   const sourceId = source?.dataset_id;
+  const canPublish = Boolean(
+    sourceId && account?.status === 'ready' && account.session?.can_publish && account.session.actor_id === 'dev',
+  );
+  const publishUrl = sourceId && account?.portalUrl && account.status === 'ready' && account.session?.can_publish
+    ? new URL(`publish?${new URLSearchParams({ dataset: sourceId })}`, account.portalUrl).href
+    : null;
   useEffect(() => {
     if (sourceId) sourceHeading.current?.focus();
   }, [sourceId]);
@@ -63,13 +73,36 @@ function DatasetDetails({ source }) {
               )}
             </div>
           )}
+          {onModelDataset && (
+            <div className="datahub-readiness">
+              <button type="button" className="datahub-open" onClick={() => onModelDataset(source)}>
+                Open in Semantic Model Builder <FaArrowRight aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          {canPublish && onPublishReport && (
+            <div className="datahub-readiness">
+              <button
+                type="button"
+                className="datahub-open"
+                onClick={() => onPublishReport(source)}
+              >
+                <FaFileExport aria-hidden="true" /> Publish Excel / RDL report
+              </button>
+            </div>
+          )}
+          {publishUrl && (
+            <div className="datahub-readiness">
+              <a className="datahub-open" href={publishUrl}>Publish selected dataset <FaArrowRight aria-hidden="true" /></a>
+            </div>
+          )}
         </>
       ) : <p>Select a dataset to see its metadata and readiness.</p>}
     </aside>
   );
 }
 
-export default function DataHubWindow({ onUpload, onOpenDataset }) {
+export default function DataHubWindow({ onUpload, onOpenDataset, onModelDataset }) {
   const { refreshDatasets, removeDataset } = useContext(WarehouseContext);
   const [sources, setSources] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -82,6 +115,7 @@ export default function DataHubWindow({ onUpload, onOpenDataset }) {
   const [mutation, setMutation] = useState(null);
   const [mutationError, setMutationError] = useState('');
   const [notice, setNotice] = useState('');
+  const [publishTarget, setPublishTarget] = useState(null);
   const heading = useRef(null);
   const catalogRequest = useRef(null);
   const openRequest = useRef(null);
@@ -292,7 +326,7 @@ export default function DataHubWindow({ onUpload, onOpenDataset }) {
                 {!sources.length && <p>Use Save Dataset in the workspace to add data here.</p>}
                 {sources.length
                   ? <button type="button" onClick={() => setSearch('')}>Clear search</button>
-                  : <button type="button" onClick={onUpload}>Upload data</button>}
+                  : <button type="button" onClick={onUpload}><UploadGlyph size={15} /> Upload data</button>}
               </div>
             )}
 
@@ -324,6 +358,20 @@ export default function DataHubWindow({ onUpload, onOpenDataset }) {
                       <button type="button" className="datahub-open" onClick={() => openDataset(source)} disabled={!!mutation}>
                         Open dataset <FaArrowRight aria-hidden="true" />
                       </button>
+                      {onModelDataset && (
+                        <button
+                          type="button"
+                          className="datahub-model"
+                          aria-label={`Semantic model for ${source.name} (${source.dataset_id})`}
+                          onClick={() => {
+                            setSelectedId(source.dataset_id);
+                            onModelDataset(source);
+                          }}
+                          disabled={!!mutation}
+                        >
+                          Semantic model
+                        </button>
+                      )}
                       <button type="button" className="datahub-remove" onClick={() => chooseRemoval(source)} disabled={loading || !!mutation}>
                         Remove
                       </button>
@@ -347,9 +395,25 @@ export default function DataHubWindow({ onUpload, onOpenDataset }) {
             </details>
           </section>
 
-          <DatasetDetails source={selectedSource} />
+          <DatasetDetails
+            source={selectedSource}
+            onModelDataset={onModelDataset}
+            onPublishReport={source => setPublishTarget({
+              kind: 'datahub',
+              datasetId: source.dataset_id,
+              datasetName: source.name,
+              revision: source.revision ?? null,
+              rowCount: source.row_count ?? null,
+            })}
+          />
         </div>
       </div>
+
+      <ReportPublishDialog
+        open={Boolean(publishTarget)}
+        onClose={() => setPublishTarget(null)}
+        sourceRequest={publishTarget}
+      />
 
       <Dialog
         open={removalOpen}

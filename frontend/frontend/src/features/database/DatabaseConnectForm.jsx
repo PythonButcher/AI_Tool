@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from '@mui/material';
 import axios from 'axios';
 import DatabasePreviewForm from './DatabasePreviewForm';
 import './DatabaseConnectForm.css';
@@ -8,10 +9,92 @@ const POSTGRES_URL = `${API_URL}/api/postgres`;
 const initialConnection = { host: '', port: '5432', user: '', password: '', dbname: '', sslmode: 'prefer' };
 const tableKey = ({ schema, table }) => JSON.stringify([schema, table]);
 const tableLabel = ({ schema, table }) => `${schema}.${table}`;
+const modelDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'medium' });
+const updatedLabel = model => modelDate.format(new Date(model.updated_at));
 const displayError = (error) => {
   const { error: failure, governance_readiness: readiness } = error.response?.data || {};
   const message = failure?.message || 'The PostgreSQL request failed. Try again.';
   return [message, readiness?.reasons?.[0]?.message, readiness?.next_action].filter(Boolean).join(' ');
+};
+const ROLE_LABELS = {
+  subject: 'Primary subject',
+  fact: 'Event or measure table',
+  detail: 'Detail table',
+  reference: 'Reference lookup',
+  bridge: 'Bridge table',
+  unknown: 'Unclassified candidate',
+};
+const REASON_LABELS = {
+  declared_subject_grain: 'Declared model subject grain.',
+  independent_parent_grain: 'Parent entity with independent attributes or child records.',
+  rows_enriched_by_verified_lookup: 'Rows look up a verified reference table.',
+  compact_attributes_on_unique_side: 'Compact unique reference table used by another table.',
+  descriptive_lookup_of_established_grain: 'Descriptive lookup table referenced by an established grain.',
+  identity_only_declared_reference: 'Identity-only declared reference table.',
+  dependent_on_subject_grain: 'Detail rows belonging to the parent subject grain.',
+  grain_composed_of_foreign_keys: 'Bridge table keyed by multiple foreign keys.',
+  bridge_endpoint_grain: 'Connected through a bridge table without a single preferred side.',
+  cyclic_relationships: 'Part of a relationship cycle with no single preferred grain.',
+  one_to_one_grains: 'Shares a one-to-one relationship, so either table could lead.',
+  insufficient_grain_evidence: 'Available key and relationship evidence does not separate this grain.',
+  only_selected_table: 'Only selected table in the model.',
+};
+const isQualifiedTable = value => (
+  Boolean(value) && typeof value.schema === 'string' && value.schema.length > 0
+  && typeof value.table === 'string' && value.table.length > 0
+);
+const isStringArray = value => Array.isArray(value) && value.every(item => typeof item === 'string');
+const isValidEvidence = evidence => (
+  Boolean(evidence) && typeof evidence === 'object' && !Array.isArray(evidence)
+  && Number.isInteger(evidence.row_count) && evidence.row_count >= 0
+  && Array.isArray(evidence.keys)
+  && Array.isArray(evidence.relationships)
+  && isStringArray(evidence.dimension_fields)
+  && isStringArray(evidence.measure_fields)
+  && isStringArray(evidence.temporal_fields)
+);
+const formatReason = code => REASON_LABELS[code] || 'Server evidence requires a manual primary-table choice.';
+const summarizeEvidence = (evidence = {}) => {
+  const parts = [];
+  if (Number.isInteger(evidence.row_count) && evidence.row_count >= 0) {
+    parts.push(`${evidence.row_count} ${evidence.row_count === 1 ? 'row' : 'rows'}`);
+  }
+  if (Array.isArray(evidence.measure_fields) && evidence.measure_fields.length) {
+    parts.push(`Measures: ${evidence.measure_fields.join(', ')}`);
+  }
+  if (Array.isArray(evidence.dimension_fields) && evidence.dimension_fields.length) {
+    parts.push(`Attributes: ${evidence.dimension_fields.join(', ')}`);
+  }
+  if (Array.isArray(evidence.temporal_fields) && evidence.temporal_fields.length) {
+    parts.push(`Dates: ${evidence.temporal_fields.join(', ')}`);
+  }
+  return parts.join(' · ');
+};
+const parsePrimaryChoice = (err, currentSelections) => {
+  const response = err?.response;
+  if (response?.status !== 409) return null;
+  const { error: failure, primary_recommendation: recommendation } = response.data || {};
+  if (failure?.code !== 'postgres_primary_choice_required') return null;
+  if (
+    recommendation?.status !== 'requires_choice'
+    || recommendation.recommended_table !== null
+    || !Array.isArray(recommendation.candidates)
+    || !recommendation.candidates.length
+  ) {
+    return null;
+  }
+  const valid = recommendation.candidates.every(
+    candidate => isQualifiedTable(candidate)
+      && typeof candidate.role === 'string'
+      && isStringArray(candidate.reason_codes)
+      && isValidEvidence(candidate.grain_evidence)
+      && Boolean(currentSelections[tableKey(candidate)]),
+  );
+  if (!valid) return null;
+  return {
+    message: failure.message || 'Choose the table whose rows represent your model.',
+    candidates: recommendation.candidates,
+  };
 };
 
 function DatabaseConnectForm({ handleDatabaseData, onClose }) {
@@ -28,7 +111,12 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
   const [error, setError] = useState('');
   const [savedModels, setSavedModels] = useState(null);
   const [listError, setListError] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [choice, setChoice] = useState(null);
+  const [choiceKey, setChoiceKey] = useState('');
   const request = useRef(null);
+  const requestSeq = useRef(0);
+  const choiceRef = useRef(null);
   const id = useId();
 
   useEffect(() => {
@@ -41,39 +129,71 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
       })
       .catch(() => { if (!controller.signal.aborted) setListError('Saved models could not be loaded. Reopen the panel to retry.'); });
     return () => {
+      requestSeq.current += 1;
       controller.abort();
       request.current?.abort();
     };
   }, []);
 
-  const perform = async (label, path, payload, receive) => {
+  useEffect(() => {
+    if (choice) choiceRef.current?.focus();
+  }, [choice]);
+
+  const clearChoice = () => {
+    setChoice(null);
+    setChoiceKey('');
+  };
+
+  const perform = async (label, send, receive, onFailure) => {
     if (request.current) return;
     const controller = new AbortController();
+    const seq = ++requestSeq.current;
     request.current = controller;
     setBusy(label);
     setError('');
     try {
-      const { data } = await axios.post(`${POSTGRES_URL}${path}`, payload, {
+      const { data } = await send({
         signal: controller.signal,
         timeout: 180000,
       });
-      if (!controller.signal.aborted) receive(data);
+      if (!controller.signal.aborted && requestSeq.current === seq) receive(data);
     } catch (err) {
-      if (!controller.signal.aborted) setError(displayError(err));
+      if (!controller.signal.aborted && requestSeq.current === seq) {
+        if (!onFailure || !onFailure(err)) setError(displayError(err));
+      }
     } finally {
       if (request.current === controller) request.current = null;
-      if (!controller.signal.aborted) setBusy('');
+      if (!controller.signal.aborted && requestSeq.current === seq) setBusy('');
     }
+  };
+
+  const post = (label, path, payload, receive, onFailure) => perform(
+    label, options => axios.post(`${POSTGRES_URL}${path}`, payload, options), receive, onFailure,
+  );
+
+  const dismissDelete = () => {
+    if (request.current) return;
+    setDeleteTarget(null);
+    setError('');
+  };
+
+  const confirmDelete = () => {
+    const { workspace_id: workspaceId } = deleteTarget;
+    perform('Deleting model…', options => axios.delete(`${POSTGRES_URL}/workspaces/${encodeURIComponent(workspaceId)}`, options), () => {
+      setSavedModels(models => models.filter(model => model.workspace_id !== workspaceId));
+      setDeleteTarget(null);
+    });
   };
 
   const changeConnection = ({ target: { name: field, value } }) => {
     setConnection(previous => ({ ...previous, [field]: value }));
     if (field !== 'dbname') setDatabases(null);
+    clearChoice();
   };
 
   const findDatabases = event => {
     event.preventDefault();
-    perform('Finding databases…', '/databases', connection, data => {
+    post('Finding databases…', '/databases', connection, data => {
       setDatabases(data.databases);
       if (!connection.dbname && data.databases.length === 1) {
         setConnection(previous => ({ ...previous, dbname: data.databases[0] }));
@@ -83,11 +203,12 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
 
   const browseTables = event => {
     event.preventDefault();
-    perform('Loading tables…', '/tables', connection, data => {
+    post('Loading tables…', '/tables', connection, data => {
       setCatalog(data);
       setName(`${data.database} model`.slice(0, 100));
       setSelections({});
       setPrimaryKey('');
+      clearChoice();
       setSearch('');
       setVisibleCount(50);
     });
@@ -96,46 +217,79 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
   const selectedTables = Object.values(selections);
   const toggleTable = table => {
     const key = tableKey(table);
+    clearChoice();
     if (selections[key]) {
       const next = { ...selections };
       delete next[key];
       setSelections(next);
-      if (primaryKey === key) setPrimaryKey(Object.keys(next)[0] || '');
+      if (primaryKey === key) setPrimaryKey('');
     } else {
       setSelections(previous => ({
         ...previous,
         [key]: { schema: table.schema, table: table.table, columns: table.columns.map(column => column.name) },
       }));
-      if (!primaryKey) setPrimaryKey(key);
     }
   };
 
   const selectColumns = (key, columns) => {
+    clearChoice();
     setSelections(previous => ({ ...previous, [key]: { ...previous[key], columns } }));
   };
 
   const openModel = data => {
+    clearChoice();
     setConnection(initialConnection);
     handleDatabaseData(data);
     onClose?.();
   };
 
-  const saveModel = event => {
-    event.preventDefault();
-    if (!canSave) return;
-    const { schema, table } = selections[primaryKey];
-    perform('Saving snapshots…', '/workspaces', {
+  const submitImport = (manualTarget = null) => {
+    const payload = {
       connection,
       name: name.trim(),
       tables: selectedTables,
-      primary: { schema, table },
-    }, openModel);
+      primary_mode: manualTarget ? 'manual' : 'auto',
+    };
+    if (manualTarget) {
+      payload.primary = { schema: manualTarget.schema, table: manualTarget.table };
+    }
+    post(
+      'Saving snapshots…',
+      '/workspaces',
+      payload,
+      openModel,
+      err => {
+        const parsed = parsePrimaryChoice(err, selections);
+        if (!parsed) return false;
+        setChoice(parsed);
+        setChoiceKey('');
+        return true;
+      },
+    );
+  };
+
+  const saveModel = event => {
+    event.preventDefault();
+    if (!canSave) return;
+    submitImport(primaryKey ? selections[primaryKey] : null);
+  };
+
+  const retryWithChoice = () => {
+    if (!canRetryChoice) return;
+    submitImport(selectedChoice);
   };
 
   const matchingTables = catalog?.tables.filter(table => tableLabel(table).toLowerCase().includes(search.trim().toLowerCase())) || [];
-  const canSave = Boolean(name.trim() && selections[primaryKey] && selectedTables.every(
-    table => table.columns.length && table.columns.length <= catalog?.limits.columns_per_table,
-  ));
+  const canSave = Boolean(
+    name.trim()
+    && selectedTables.length
+    && (!primaryKey || selections[primaryKey])
+    && selectedTables.every(
+      table => table.columns.length && table.columns.length <= catalog?.limits.columns_per_table,
+    ),
+  );
+  const selectedChoice = choice?.candidates.find(candidate => tableKey(candidate) === choiceKey) || null;
+  const canRetryChoice = Boolean(canSave && selectedChoice && selections[choiceKey]);
 
   const previewToggle = (
     <button type="button" className="db-form__secondary" aria-pressed={previewOnly} disabled={Boolean(busy)}
@@ -152,8 +306,8 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
   ) : (
     <div className="db-connect-content">
       {previewToggle}
-      {error && <p className="db-form__error" role="alert">{error}</p>}
-      {busy && <p className="db-form__status" role="status">{busy}</p>}
+      {error && !deleteTarget && <p className="db-form__error" role="alert">{error}</p>}
+      {busy && !deleteTarget && <p className="db-form__status" role="status">{busy}</p>}
       {!catalog ? (
         <>
           <section className="db-saved-models" aria-labelledby={`${id}-saved`}>
@@ -163,17 +317,43 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
                 <ul>
                   {savedModels.map(model => (
                     <li key={model.workspace_id}>
-                      <button type="button" className="db-form__secondary" disabled={Boolean(busy)}
-                        onClick={() => perform('Opening model…', `/workspaces/${encodeURIComponent(model.workspace_id)}/open`, undefined, openModel)}>
-                        {model.name}
+                      <div className="db-saved-models__details">
+                        <button type="button" className="db-form__secondary" disabled={Boolean(busy)}
+                          onClick={() => post('Opening model…', `/workspaces/${encodeURIComponent(model.workspace_id)}/open`, undefined, openModel)}>
+                          {model.name}
+                        </button>
+                        <small>
+                          {model.source_count} {model.source_count === 1 ? 'source' : 'sources'}
+                          {model.updated_at && <> · <time dateTime={model.updated_at}>{updatedLabel(model)}</time></>}
+                        </small>
+                      </div>
+                      <button type="button" className="db-form__secondary db-saved-models__delete" disabled={Boolean(busy)}
+                        aria-label={`Delete ${model.name}${model.updated_at ? `, updated ${updatedLabel(model)}` : ''}`}
+                        onClick={() => { setError(''); setDeleteTarget(model); }}>
+                        Delete
                       </button>
-                      <span>{model.source_count} {model.source_count === 1 ? 'source' : 'sources'}</span>
                     </li>
                   ))}
                 </ul>
               ) : <p>Saved models will appear here.</p>
             )}
           </section>
+          <Dialog open={Boolean(deleteTarget)} onClose={dismissDelete}
+            aria-labelledby={`${id}-delete-title`} aria-describedby={`${id}-delete-description`}>
+            <DialogTitle id={`${id}-delete-title`}>Delete saved PostgreSQL model?</DialogTitle>
+            <DialogContent>
+              <DialogContentText id={`${id}-delete-description`}>
+                This removes {deleteTarget?.name}{deleteTarget?.updated_at && ` (updated ${updatedLabel(deleteTarget)})`} from the saved models list. Its data and saved Data Hub datasets are kept.
+              </DialogContentText>
+              {error && deleteTarget && <p className="db-form__error" role="alert">{error}</p>}
+            </DialogContent>
+            <DialogActions>
+              <Button autoFocus onClick={dismissDelete} disabled={Boolean(busy)}>Cancel</Button>
+              <Button color="error" variant="contained" onClick={confirmDelete} disabled={Boolean(busy)}>
+                {busy ? 'Deleting…' : 'Delete model'}
+              </Button>
+            </DialogActions>
+          </Dialog>
           <form onSubmit={findDatabases} aria-label="PostgreSQL connection">
             <fieldset className="db-form__fields" disabled={Boolean(busy)}>
               <legend>Connect to PostgreSQL</legend>
@@ -234,7 +414,7 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
             <legend>Select tables and columns</legend>
             <div className="db-form__actions">
               <span className="db-form__database">{catalog.database}</span>
-              <button type="button" className="db-form__secondary" onClick={() => { setCatalog(null); setError(''); }}>Change connection</button>
+              <button type="button" className="db-form__secondary" onClick={() => { setCatalog(null); clearChoice(); setError(''); }}>Change connection</button>
             </div>
             <p className="db-form__status">Save a copy of the selected data. Include the key columns you want to use in Data Model relationships.</p>
             <label className="db-form__field">
@@ -295,11 +475,55 @@ function DatabaseConnectForm({ handleDatabaseData, onClose }) {
             </div>
             <label className="db-form__field">
               <span className="db-form__label">Primary table</span>
-              <select className="db-form__input" value={primaryKey} onChange={event => setPrimaryKey(event.target.value)} required>
-                <option value="">Select a table</option>
+              <select className="db-form__input" value={primaryKey} onChange={event => setPrimaryKey(event.target.value)}>
+                <option value="">Automatic</option>
                 {selectedTables.map(table => <option key={tableKey(table)} value={tableKey(table)}>{tableLabel(table)}</option>)}
               </select>
             </label>
+            {choice && (
+              <section
+                ref={choiceRef}
+                tabIndex={-1}
+                className="db-saved-models"
+                aria-labelledby={`${id}-choice-title`}
+                aria-describedby={`${id}-choice-message`}
+              >
+                <h3 id={`${id}-choice-title`}>Choose a primary table</h3>
+                <p id={`${id}-choice-message`} className="db-form__error" role="alert">{choice.message}</p>
+                <div role="radiogroup" aria-labelledby={`${id}-choice-title`}>
+                  <ul>
+                    {choice.candidates.map(candidate => {
+                      const key = tableKey(candidate);
+                      const summary = summarizeEvidence(candidate.grain_evidence);
+                      const reasons = (candidate.reason_codes.length ? candidate.reason_codes : ['']).map(formatReason).join(' ');
+                      return (
+                        <li key={key}>
+                          <label className="db-form__check">
+                            <input
+                              type="radio"
+                              name={`${id}-primary-choice`}
+                              value={key}
+                              checked={choiceKey === key}
+                              onChange={() => setChoiceKey(key)}
+                            />
+                            <span className="db-saved-models__details">
+                              <strong>{tableLabel(candidate)}</strong>
+                              <small>{ROLE_LABELS[candidate.role] || 'Candidate table'} · {reasons}</small>
+                              {summary && <small>{summary}</small>}
+                            </span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+                <div className="db-form__actions">
+                  <button type="button" className="db-form__submit" disabled={!canRetryChoice} onClick={retryWithChoice}>
+                    Save with selected primary
+                  </button>
+                </div>
+              </section>
+            )}
             <label className="db-form__field">
               <span className="db-form__label">Model name</span>
               <input className="db-form__input" value={name} maxLength={100} onChange={event => setName(event.target.value)} required />

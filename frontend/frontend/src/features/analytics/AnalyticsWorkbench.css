@@ -132,6 +132,22 @@
 .analytics-workbench--stacked .analytics-workbench-panel-body { max-height: min(660px, 76vh); }
 .analytics-workbench--stacked .analytics-workbench-panel--results .analytics-empty-canvas { min-height: 260px; }
 
+.analytics-workbench--embedded {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(165px, 0.65fr) minmax(285px, 1.1fr) minmax(0, 1.5fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 10px;
+}
+.analytics-workbench--embedded .analytics-workbench-panel { min-height: 0; }
+.analytics-workbench--embedded .analytics-workbench-panel--results .analytics-empty-hint { padding: 12px; }
+@media (max-width: 950px) {
+  .analytics-workbench--embedded { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  .analytics-workbench--embedded .analytics-workbench-panel--fields .analytics-workbench-panel-body { max-height: 220px; }
+  .analytics-workbench--embedded:not(.analytics-workbench--stacked) .analytics-workbench-panel--results .analytics-workbench-panel-body { container-type: normal; }
+  .analytics-workbench--embedded:not(.analytics-workbench--stacked) .analytics-result-panel .analytics-chart { height: 250px; }
+}
+
 @media print {
   .analytics-workbench-toolbar, .analytics-workbench-compact-hint,
   .analytics-workbench-panel--fields, .analytics-workbench-panel--builder,
