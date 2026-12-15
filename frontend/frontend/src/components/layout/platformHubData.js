@@ -57,6 +57,9 @@ export const PLATFORM_APPLICATIONS = [
     description: 'Work with documents and trace extracted information back to source evidence.',
     iconKey: 'slipstream',
     featured: false,
+    localLaunch: {
+      startup: 'If Slipstream is stopped, run Launch-Slipstream-Desktop.cmd on this computer and try again.',
+    },
   },
   {
     id: 'context-ledger',
@@ -71,9 +74,10 @@ export const PLATFORM_APPLICATIONS = [
     name: 'Publishing Portal',
     eyebrow: 'Business reporting',
     description:
-      'Open published dashboards, Excel-style tables, and print views with versioned links.',
+      'Browse private reports with approved Excel workbooks, RDL definitions, and table snapshots.',
     iconKey: 'publishing-portal',
     featured: false,
+    localLaunch: { startup: 'Start Datastream locally to run the Publishing Portal and shared sign-in service.' },
   },
 ];
 
@@ -91,7 +95,7 @@ export const PLATFORM_VISUALS = [
     highlights: [
       'Devstream anchors live data prep, modeling, and analysis today',
       'Companion apps plug into shared identifiers and revision contracts',
-      'Hub navigation keeps open tools and working drafts intact',
+      'Switching between Devstream and the hub keeps Devstream drafts open',
     ],
     topicId: 'architecture',
   },
@@ -190,11 +194,12 @@ export const CONTEXT_TOPICS = [
     availableNow: false,
     title: 'Focused apps unified by shared data contracts',
     summary:
-      'Devstream handles preparation, modeling, analytics, AI Chat, and ML today. Planned companion apps add document evidence, governance, and published reporting without duplicating definitions.',
+      'Devstream handles preparation, modeling, analytics, AI Chat, and ML today. Companion apps cover document evidence, governance, and published reporting.',
     points: [
       'Devstream (available): active studio for tables, semantic models, BI Chat, and local ML.',
-      'Slipstream & Context Ledger (planned): document extraction and governed Blueprints with source receipts.',
-      'Publishing Portal (planned): versioned Dashboard, Table, and Print consumption for business readers.',
+      'Slipstream: inspect source documents and export ledger rows for analysis in Devstream. Local launch requires setup.',
+      'Context Ledger (planned): governed Blueprints with source receipts.',
+      'Publishing Portal: browse private reports with table snapshots released from Devstream or Slipstream, plus approved Excel workbook and RDL uploads served by the Portal.',
     ],
     relatedGuideId: 'first-dataset',
   },
@@ -250,7 +255,7 @@ export const CONTEXT_TOPICS = [
     availableNow: false,
     title: 'Authenticated workspaces and inspectable memory',
     summary:
-      'Local workspace mode requires no sign-in today. Planned Google/SSO identity will anchor private resources and user-controlled AI Chat memory.',
+      'Local Datastream test accounts support publishing and reading reports. Google and organization sign-in remain planned.',
     points: [
       'Google OAuth & organizational SSO scope datasets, models, and chat threads by user and role.',
       'Context Used manifests will show which remembered preferences influenced an AI answer.',
@@ -261,15 +266,15 @@ export const CONTEXT_TOPICS = [
   {
     id: 'publishing-reuse',
     label: 'Publishing Portal',
-    status: 'Planned',
-    availableNow: false,
-    title: 'Versioned dashboards and Excel-style reports for teams',
+    status: 'Available locally',
+    availableNow: true,
+    title: 'Private reports with approved files and snapshots',
     summary:
-      'Planned standalone viewer where business readers open stable links in Dashboard, Table, or Print modes with server-enforced grants.',
+      'Open the Reports library from the Hub or a direct link. The Portal verifies account access to each released report and version.',
     points: [
-      'Interactive Table mode with sticky headers, variance comparisons, subtotals, and saved personal views.',
-      'Formatted .xlsx workbook exports preserving column types, filters, and publication release metadata.',
-      'Independent View, Download, Build, and Manage permissions evaluated per link and revision.',
+      'Search private reports by title and scope, filter by format and source, and sort by release date.',
+      'Inspect approved table snapshots, Excel (.xlsx) workbooks, and SSRS RDL definitions under current or pinned links.',
+      'Server-enforced tenant and account access checks govern every report view and attachment download.',
     ],
     relatedGuideId: 'model-analytics',
   },
@@ -339,3 +344,96 @@ export const ACCOUNT_PREVIEW = {
     { title: 'Inspectable AI Memory', detail: 'Context Used transparency with clear and opt-out controls.' },
   ],
 };
+
+export const READER_NOTES_STORAGE_PREFIX = 'datastream_reader_notes_v1_';
+export const READER_TASKS_STORAGE_PREFIX = 'datastream_reader_tasks_v1_';
+export const READER_TOOL_PREFS_STORAGE_PREFIX = 'datastream_reader_tool_prefs_v1_';
+
+export const READER_NOTE_CATEGORIES = [
+  'Report Review',
+  'Document Check',
+  'Action Item',
+  'General',
+];
+
+export const READER_TASK_SOURCES = [
+  'Publishing Portal',
+  'Slipstream',
+  'General',
+];
+
+export const READER_TASK_PRIORITIES = [
+  { id: 'high', label: 'High' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'low', label: 'Low' },
+];
+
+export const READER_APP_SPECS = {
+  slipstream: ['Source documents', 'Page-level trace', 'Ledger checks'],
+  'publishing-portal': ['Private reports', 'Excel & RDL files', 'Versioned snapshots'],
+};
+
+export const READER_REPORT_ROWS = [
+  { id: 'row-1', label: 'Operating Summary', ref: 'P.01', barWidth: 52, highlighted: false },
+  { id: 'row-2', label: 'Source Adjustment', ref: 'P.02', barWidth: 68, highlighted: true },
+  { id: 'row-3', label: 'Period Variance', ref: 'P.02', barWidth: 44, highlighted: false },
+];
+
+export const READER_ARCHITECTURE_SPECS = [
+  { label: 'Evidence trace', value: 'Document to row' },
+  { label: 'Report delivery', value: 'Versioned snapshots' },
+  { label: 'Workspace tools', value: 'Saved on this device' },
+];
+
+export const READER_TOOL_CATALOG = [
+  {
+    id: 'notes',
+    title: 'Working Notes',
+    shortLabel: 'Notes',
+    category: 'Documentation',
+    description: 'Capture structured review observations, source references, and pinned excerpts.',
+    iconKey: 'notes',
+    available: true,
+    defaultPinned: true,
+  },
+  {
+    id: 'tasks',
+    title: 'Follow-Up Tracker',
+    shortLabel: 'Follow-Ups',
+    category: 'Review',
+    description: 'Track sign-offs, priority checks, owners, and due dates across report reviews.',
+    iconKey: 'tasks',
+    available: true,
+    defaultPinned: true,
+  },
+  {
+    id: 'report-bookmarks',
+    title: 'Report Bookmarks',
+    shortLabel: 'Bookmarks',
+    category: 'Reporting',
+    description: 'Pin recurring Publishing Portal snapshots and saved filters for one-click return.',
+    iconKey: 'bookmark',
+    available: false,
+    defaultPinned: false,
+  },
+  {
+    id: 'variance-calculator',
+    title: 'Variance Calculator',
+    shortLabel: 'Variance',
+    category: 'Analysis',
+    description: 'Check period deltas, basis points, and margin ratios inline while reviewing.',
+    iconKey: 'calculator',
+    available: false,
+    defaultPinned: false,
+  },
+  {
+    id: 'approval-signoffs',
+    title: 'Review Sign-Offs',
+    shortLabel: 'Sign-Offs',
+    category: 'Review',
+    description: 'Record formal review acknowledgements and handoff timestamps per snapshot.',
+    iconKey: 'check-square',
+    available: false,
+    defaultPinned: false,
+  },
+];

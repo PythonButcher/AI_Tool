@@ -3785,14 +3785,26 @@ class DecisionChatService:
         metric_meta = metric_result.get("metric") or {}
         rows = list(metric_result.get("rows") or [])
         preview_rows = rows[:5]
+        group_defs = metric_result.get("group_by") or []
         return {
             "type": "answer",
             "title": metric_meta.get("label") or metric_meta.get("name") or "Metric summary",
             "content": {
                 "metric": metric_meta,
                 "summary": {**(metric_result.get("summary") or {}), "value_formatted": DecisionChatService._format_value((metric_result.get("summary") or {}).get("value"), metric_meta.get("format_hint"))},
-                "rows": [{**row, "value_formatted": DecisionChatService._format_value(row.get("value"), metric_meta.get("format_hint"))} for row in preview_rows],
-                "group_by": metric_result.get("group_by") or [],
+                "rows": [
+                    {
+                        **row,
+                        **(
+                            {"group_label": DecisionChatService._format_group_label(row.get("group") or {}, group_defs)}
+                            if (row.get("group") or {}) and not row.get("group_label")
+                            else {}
+                        ),
+                        "value_formatted": DecisionChatService._format_value(row.get("value"), metric_meta.get("format_hint")),
+                    }
+                    for row in preview_rows
+                ],
+                "group_by": group_defs,
                 "filters": metric_result.get("filters") or [],
                 "result_context": DecisionChatService._build_metric_result_context(metric_result),
             },
@@ -3965,14 +3977,15 @@ class DecisionChatService:
         if not group_values:
             return "All Data"
         if len(group_values) == 1:
-            return str(next(iter(group_values.values())))
+            single = next(iter(group_values.values()))
+            return "(Blank)" if single is None or single == "" else str(single)
         labels_by_field = {
             definition.get("field"): definition.get("label") or definition.get("name")
             for definition in (group_defs or [])
             if isinstance(definition, dict) and definition.get("field")
         }
         return " | ".join(
-            f"{labels_by_field.get(field) or DecisionChatService._display_field_label(field)}: {value}"
+            f"{labels_by_field.get(field) or DecisionChatService._display_field_label(field)}: {'(Blank)' if value is None or value == '' else value}"
             for field, value in group_values.items()
         )
 

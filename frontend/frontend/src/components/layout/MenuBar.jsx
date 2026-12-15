@@ -1,7 +1,9 @@
 import React, { useContext, useEffect, useRef } from 'react';
-import { FaArrowLeft, FaEllipsisH, FaRobot, FaSave, FaTable, FaUpload } from 'react-icons/fa';
+import { FaArrowLeft, FaEllipsisH, FaRobot, FaSave, FaTable } from 'react-icons/fa';
+import { UploadGlyph } from './ModernActionIcons';
 import { ThemeContext } from '../../context/ThemeContext';
 import DestinationNav from './SideBar';
+import DatastreamAccount from './DatastreamAccount';
 import './MenuBar.css';
 
 function MenuBar({
@@ -62,8 +64,9 @@ function MenuBar({
       <DestinationNav activeDestination={activeDestination} onDestinationSelect={onDestinationSelect} />
 
       <div className="app-banner__actions">
+        <DatastreamAccount />
         <button type="button" className="app-banner__upload" onClick={() => onOpenSourcePanel('upload')}>
-          <FaUpload aria-hidden="true" /> Upload data
+          <UploadGlyph size={16} /> Upload data
         </button>
         {canSaveDataset && (
           <button type="button" className="app-banner__action app-banner__save" onClick={onSaveDataset}>

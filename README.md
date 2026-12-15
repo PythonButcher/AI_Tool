@@ -117,6 +117,14 @@ cd frontend
 npm install
 npm start
 
+### Open Slipstream by itself
+
+Run `gemini/Launch-Slipstream-Desktop.cmd` from the Slipstream checkout on the same computer. To open it from Datastream, run `Launch-Datastream.cmd`, sign in, and select **Open local Slipstream**.
+
+Slipstream opens in the current tab. Use **Datastream** in Slipstream's header to return to the hub, or use the browser's Back button. Save any Devstream work you want to reopen before leaving through Slipstream. Use `Launch-Datastream.cmd` when testing shared sign-in and publishing.
+
+To compare a ledger, review the original in Slipstream's Data Table and clear filters before exporting the full CSV. Upload the CSV as working data in Devstream and compare the row count and signed sum with the source. If a transaction needs investigation, copy its ID back into Slipstream's Data Table filter and select the matching row to inspect the source. The CSV is a separate copy of the rows.
+
 Usage
 
 Upload a dataset via drag-and-drop or file selection.

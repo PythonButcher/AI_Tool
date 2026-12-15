@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FaArrowRight, FaChartBar, FaCheck, FaClipboardCheck, FaCode, FaColumns, FaCopy, FaDatabase, FaFilter, FaFolderOpen,
-  FaKey, FaProjectDiagram, FaSave, FaSlidersH, FaTable, FaThList, FaUpload, FaWaveSquare,
+  FaProjectDiagram, FaSave, FaSlidersH, FaTable, FaThList, FaWaveSquare,
 } from 'react-icons/fa';
+import { UploadGlyph } from '../../components/layout/ModernActionIcons';
 import ApiDataForm from '../api/APiDataForm';
 import DatabaseConnectForm from '../database/DatabaseConnectForm';
 import { describeFields, displayCell, filterWorkingRows, findDuplicateRows, profileField } from './workingRows';
-import { CheckKeys, SummarizeRows, ValidateValues } from './DatasetChecks';
+import { SummarizeRows, ValidateValues } from './DatasetChecks';
 import { FieldSelect, RowsGrid } from './WorkbenchControls';
 import './DataToolsWorkbench.css';
 
@@ -25,7 +26,6 @@ const TOOL_GROUPS = [
     { id: 'profile', label: 'Column profile', icon: FaChartBar },
     { id: 'duplicates', label: 'Duplicate rows', icon: FaCopy },
     { id: 'validate', label: 'Validate values', icon: FaClipboardCheck },
-    { id: 'keys', label: 'Check keys', icon: FaKey },
     { id: 'outliers', label: 'Outliers', icon: FaWaveSquare },
   ] },
   { label: 'Sources', tools: [
@@ -223,7 +223,7 @@ export default function DataToolsWorkbench({
     if (id === 'api' || id === 'sql') return false;
     if (id === 'query') return !canRefine;
     if (id === 'model') return !dataset?.canModel;
-    if (['filter', 'profile', 'duplicates', 'validate', 'keys', 'summary'].includes(id)) return !hasRows || !fields.length;
+    if (['filter', 'profile', 'duplicates', 'validate', 'summary'].includes(id)) return !hasRows || !fields.length;
     return !dataset;
   };
   const currentTool = isDisabled(tool) ? 'rows' : tool;
@@ -243,10 +243,11 @@ export default function DataToolsWorkbench({
           {dataset && <dl className="dt-hero__stats" aria-label="Working dataset details">
             <div><dt>Rows loaded</dt><dd>{rows.length.toLocaleString()}</dd></div>
             <div><dt>Fields</dt><dd>{fields.length.toLocaleString()}</dd></div>
+            {dataset.tableCount > 1 && <div><dt>Tables</dt><dd>{dataset.tableCount.toLocaleString()}</dd></div>}
           </dl>}
           <div className="dt-hero__actions">
             {dataset?.canSave && <button type="button" className="dt-button dt-button--primary" onClick={actions.save} disabled={isApplyingRefine}><FaSave aria-hidden="true" /> Save Dataset</button>}
-            <button type="button" className="dt-button" onClick={actions.upload}><FaUpload aria-hidden="true" /> Upload data</button>
+            <button type="button" className="dt-button" onClick={actions.upload}><UploadGlyph size={16} /> Upload data</button>
             <button type="button" className="dt-button" onClick={actions.openHub}><FaFolderOpen aria-hidden="true" /> Open Data Hub</button>
           </div>
         </header>
@@ -260,7 +261,7 @@ export default function DataToolsWorkbench({
                   <button type="button" key={id} disabled={isDisabled(id)}
                     aria-pressed={id === 'model' ? undefined : currentTool === id}
                     aria-describedby={id === 'query' && dataset && !canRefine ? 'dt-refine-limit' : undefined}
-                    onClick={id === 'model' ? actions.openModel : () => setTool(id)}>
+                    onClick={id === 'model' ? actions.openModel : () => setTool(currentTool === id ? 'rows' : id)}>
                     <Icon aria-hidden="true" /><span>{name}</span>{id === 'model' && <FaArrowRight aria-hidden="true" />}
                   </button>
                 ))}
@@ -287,7 +288,6 @@ export default function DataToolsWorkbench({
           {currentTool === 'profile' && <ColumnProfile rows={rows} fields={fields} />}
           {currentTool === 'duplicates' && <DuplicateRows rows={rows} fields={fields} onOpenQuery={openQuery} />}
           {currentTool === 'validate' && <ValidateValues rows={rows} fields={fields} />}
-          {currentTool === 'keys' && <CheckKeys rows={rows} fields={fields} />}
           {currentTool === 'summary' && <SummarizeRows rows={rows} fields={fields} />}
           {currentTool === 'outliers' && <Outliers context={sourceContext} />}
           {currentTool === 'fields' && <FieldsAndMetrics fields={fields} metrics={metrics} />}

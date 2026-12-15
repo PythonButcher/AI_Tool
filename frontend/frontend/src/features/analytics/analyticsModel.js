@@ -20,6 +20,7 @@ export function executionQuery(config) {
     const axes = query.measures.slice(0, 2).map(measure => measure.field).filter(Boolean);
     return { ...query, mode: 'rows', columns: axes, numeric_columns: axes, sort: undefined };
   }
+  if (config.view === 'table' && query.mode === 'rows') return { ...query, comparison: undefined, normalize_stack: false };
   return { ...query, normalize_stack: config.view === 'percent_stacked', mode: config.view === 'pivot' ? 'pivot' : query.mode === 'rows' ? 'rows' : 'aggregate' };
 }
 
@@ -43,6 +44,10 @@ export function withDashboardFilters(config, filters) {
     query.comparison = { ...query.comparison, filters: intersect(query.comparison.filters) };
   }
   return { ...config, query };
+}
+
+export function dashboardTileQuery(config, id, board) {
+  return withDashboardFilters(config, filtersForTile({ id, analysis: config }, board.state.analyticsFilters || []));
 }
 
 export function overviewTiles(source, fields) {

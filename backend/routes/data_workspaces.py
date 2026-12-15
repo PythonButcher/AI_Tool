@@ -5,6 +5,7 @@ import sqlite3
 from flask import Blueprint, current_app, jsonify, request
 
 from backend.repositories.source_workspace_repository import get_source, get_workspace, list_sources
+from backend.services.business_object_records import RecordAccessDenied, get_record, preview_record_key, search_records
 from backend.services.business_objects import (
     BusinessObjectError,
     create_business_object,
@@ -17,6 +18,7 @@ from backend.services.workspace_context import (
     resolve_analysis_context,
     update_source_position,
 )
+from backend.services.workspace_preparation import get_workspace_capabilities
 
 
 data_workspaces_bp = Blueprint("data_workspaces_bp", __name__, url_prefix="/api")
@@ -29,6 +31,13 @@ def _workspace_error(error: WorkspaceContextError | BusinessObjectError):
         "source_not_found": 404,
         "relationship_not_found": 404,
         "business_object_not_found": 404,
+        "record_not_found": 404,
+        "record_read_limit": 413,
+        "record_configuration_unavailable": 409,
+        "record_source_unavailable": 409,
+        "record_key_missing": 409,
+        "record_key_duplicate": 409,
+        "saved_dataset_dependency_changed": 409,
         "source_not_in_workspace": 409,
         "managed_source_unavailable": 409,
         "source_schema_unavailable": 409,
@@ -75,7 +84,7 @@ def get_data_workspace(workspace_id):
     workspace = get_workspace(workspace_id)
     if workspace is None:
         return jsonify({"error": {"code": "workspace_not_found", "message": f"Workspace '{workspace_id}' was not found."}}), 404
-    return jsonify({"workspace": workspace}), 200
+    return jsonify({"workspace": workspace, "capabilities": get_workspace_capabilities(workspace_id)}), 200
 
 
 @data_workspaces_bp.route("/data-workspaces/<workspace_id>/business-objects", methods=["GET", "POST"])
@@ -92,11 +101,55 @@ def business_object_collection(workspace_id):
         return _business_object_storage_error()
 
 
+@data_workspaces_bp.route("/data-workspaces/<workspace_id>/business-object-key-preview", methods=["POST"])
+def business_object_key_preview(workspace_id):
+    """Check the proposed key against the current governed source."""
+    try:
+        return jsonify(preview_record_key(workspace_id, request.get_json(silent=True))), 200
+    except RecordAccessDenied as exc:
+        return jsonify({"error": {"code": exc.code, "message": str(exc)}}), 403
+    except BusinessObjectError as exc:
+        return _workspace_error(exc)
+    except sqlite3.Error:
+        return _business_object_storage_error()
+
+
 @data_workspaces_bp.route("/data-workspaces/<workspace_id>/business-objects/<object_id>", methods=["GET"])
 def business_object_detail(workspace_id, object_id):
     """Retrieve one saved definition in the named workspace."""
     try:
         return jsonify({"business_object": get_business_object(workspace_id, object_id)}), 200
+    except BusinessObjectError as exc:
+        return _workspace_error(exc)
+    except sqlite3.Error:
+        return _business_object_storage_error()
+
+
+@data_workspaces_bp.route("/data-workspaces/<workspace_id>/business-objects/<object_id>/records", methods=["GET"])
+@data_workspaces_bp.route(
+    "/data-workspaces/<workspace_id>/business-objects/<object_id>/records/detail", methods=["POST"]
+)
+def business_object_records(workspace_id, object_id):
+    """Search or retrieve rows exclusively through a saved object definition."""
+    try:
+        if request.method == "POST":
+            if request.content_length is not None and request.content_length > 8192:
+                raise BusinessObjectError("record_read_limit", "The record request is too large.")
+            result = get_record(workspace_id, object_id, request.get_json(silent=True))
+        else:
+            if request.args.keys() - {"q"} or len(request.args.getlist("q")) > 1:
+                raise BusinessObjectError("invalid_record_request", "Supply at most one q search parameter.")
+            result = search_records(workspace_id, object_id, request.args.get("q", ""))
+        response = jsonify(result)
+        if response.calculate_content_length() > 2 * 1024 * 1024:
+            raise BusinessObjectError("record_read_limit", "The matching record data exceeds the response limit.")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    except RecordAccessDenied as exc:
+        return jsonify({
+            "error": {"code": exc.code, "message": str(exc)},
+            "governance_readiness": exc.readiness,
+        }), 422
     except BusinessObjectError as exc:
         return _workspace_error(exc)
     except sqlite3.Error:

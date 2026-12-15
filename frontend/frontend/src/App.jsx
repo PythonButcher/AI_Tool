@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useContext, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useContext, useMemo, useRef } from 'react';
 import MenuBar from './components/layout/MenuBar';
 import CanvasContainer from './components/layout/CanvasContainer';
 import DatasetInfo from './components/insights/DatasetInfo';
@@ -112,6 +112,9 @@ function AppContent({ platformHubLink }) {
   const [savedDataset, setSavedDataset] = useState(null);
   const [savedScope, setSavedScope] = useState(null);
   const [refineAllowed, setRefineAllowed] = useState(true);
+  const [workspaceCapabilities, setWorkspaceCapabilities] = useState(null);
+  const [preferredRefineSourceId, setPreferredRefineSourceId] = useState(null);
+  const capabilitiesVersionRef = useRef(null);
   const [showSaveDataset, setShowSaveDataset] = useState(false);
   const [datasetNotice, setDatasetNotice] = useState('');
   const [showMachineLearning, setShowMachineLearning] = useState(false);
@@ -123,12 +126,29 @@ function AppContent({ platformHubLink }) {
 
   const workingRows = useMemo(() => normalizeDatasetRows(cleanedData ?? fullData ?? uploadedData), [cleanedData, fullData, uploadedData]);
   const hasWorkingDataset = Boolean(uploadedData || activeWorkspace?.primary_source_id || workingRows.length);
-  const canRefineWorkingDataset = hasWorkingDataset && Boolean(workingRows.length)
-    && (!activeWorkspace || (refineAllowed && activeWorkspace.sources?.length === 1));
+  const eligibleRefineMembers = useMemo(
+    () => (workspaceCapabilities?.refine_members || []).filter((member) => member.eligible),
+    [workspaceCapabilities]
+  );
+  const hasCapabilityContract = Boolean(
+    workspaceCapabilities && typeof workspaceCapabilities.refine === 'boolean'
+  );
+  const canRefineWorkingDataset = hasWorkingDataset && (
+    hasCapabilityContract
+      ? (
+          workspaceCapabilities.refine &&
+          (Array.isArray(workspaceCapabilities.refine_members)
+            ? eligibleRefineMembers.length > 0
+            : Boolean(workingRows.length))
+        )
+      : (Boolean(workingRows.length) && (!activeWorkspace || (refineAllowed && activeWorkspace.sources?.length === 1)))
+  );
   const canSaveWorkingDataset = Boolean(activeWorkspace?.primary_source_id);
-  const refineUnavailableReason = workingRows.length
-    ? 'Refine is available for a dataset with one source and no relationships.'
-    : 'Refine requires a dataset with rows.';
+  const refineUnavailableReason = hasCapabilityContract
+    ? (workspaceCapabilities.refine_unavailable_reason || 'Refine is unavailable for this workspace.')
+    : (workingRows.length
+        ? 'Refine is available for a dataset with one source and no relationships.'
+        : 'Refine requires a dataset with rows.');
 
   // AI State
   const [aiChartData, setAiChartData] = useState(null);
@@ -192,7 +212,7 @@ function AppContent({ platformHubLink }) {
     setShowCleaningForm(true);
   }, []);
 
-  const installWorkingDataset = useCallback((raw, name, saved = null) => {
+  const installWorkingDataset = useCallback((raw, name, saved = null, options = {}) => {
     const previewRows = parseRecords(raw?.data_preview);
     const datasetRows = parseRecords(raw?.full_data ?? raw?.raw_data);
     const finalDataset = datasetRows.length ? datasetRows : previewRows;
@@ -211,6 +231,11 @@ function AppContent({ platformHubLink }) {
     setSavedDataset(saved?.revision ? saved : null);
     setSavedScope(saved?.kind === 'model' ? raw.analysis_context : null);
     setRefineAllowed(raw?.capabilities?.refine ?? true);
+    setWorkspaceCapabilities(raw?.capabilities ?? null);
+    setPreferredRefineSourceId(options.preferredRefineSourceId ?? null);
+    capabilitiesVersionRef.current = raw?.workspace?.workspace_id
+      ? `${raw.workspace.workspace_id}:${raw.workspace.version}`
+      : null;
     setShowSaveDataset(false);
     setShowRawViewer(false);
     setDatasetNotice('');
@@ -236,6 +261,18 @@ function AppContent({ platformHubLink }) {
     }
   }, [activeDestination, setUploadedData, setFullData, setCleanedData, setFilteredData, setSemanticModel, refreshSemanticModelFromDataset, setWorkspaceEnvelope, handleOpenPreview]);
 
+  const recordDatabaseSources = useCallback((data) => {
+    const sources = data?.sources || (data?.source ? [data.source] : []);
+    if (data?.workspace?.workspace_kind !== 'postgres' || !sources.length) return;
+    setDatasets(previous => {
+      const byId = new Map(previous.map(dataset => [dataset.id, dataset]));
+      for (const { source_id: id, name, source_kind } of sources) {
+        byId.set(id, { id, name, source_kind });
+      }
+      return Array.from(byId.values());
+    });
+  }, [setDatasets]);
+
   const handleFileUpload = useCallback((raw, file = null) => {
     installWorkingDataset(raw, file?.name || raw?.source?.name || raw?.name);
     setActiveDataTool('rows');
@@ -246,35 +283,58 @@ function AppContent({ platformHubLink }) {
   }, [activeDestination, handleDestinationSelect, installWorkingDataset]);
 
   const handleOpenDataset = useCallback(raw => {
+    recordDatabaseSources(raw);
     installWorkingDataset(raw, raw.dataset.name, raw.dataset);
     setActiveDataTool('rows');
     handleDestinationSelect(DESTINATIONS.WORKSPACE);
-  }, [installWorkingDataset, handleDestinationSelect]);
+  }, [installWorkingDataset, handleDestinationSelect, recordDatabaseSources]);
 
   const handleWorkingRefine = useCallback(raw => {
-    installWorkingDataset(raw, workingName, savedDataset);
-    setSavedScope(null);
-    setDatasetNotice('Refine changes applied. Use Save Dataset to keep them in Data Hub.');
-  }, [installWorkingDataset, workingName, savedDataset]);
+    recordDatabaseSources(raw);
+    installWorkingDataset(raw, workingName, savedDataset, {
+      preferredRefineSourceId: raw?.prepared_source_id || null,
+    });
+    setSavedScope(raw?.analysis_context?.relationship_ids?.length ? raw.analysis_context : null);
+    const coverageSummary = raw?.dependency_impact?.warnings?.[0];
+    setDatasetNotice(
+      coverageSummary
+        ? `Refine changes applied. ${coverageSummary} Use Save Dataset to keep them in Data Hub.`
+        : 'Refine changes applied. Use Save Dataset to keep them in Data Hub.'
+    );
+  }, [installWorkingDataset, workingName, savedDataset, recordDatabaseSources]);
 
 
   const handleApiData = (data) => handleFileUpload(data);
-  const recordDatabaseSources = (data) => {
-    const sources = data.sources || (data.source ? [data.source] : []);
-    if (data.workspace?.workspace_kind !== 'postgres' || !sources.length) return;
-    setDatasets(previous => {
-      const byId = new Map(previous.map(dataset => [dataset.id, dataset]));
-      for (const { source_id: id, name, source_kind } of sources) {
-        byId.set(id, { id, name, source_kind });
-      }
-      return Array.from(byId.values());
-    });
-  };
 
   const handleDatabaseData = data => {
     recordDatabaseSources(data);
     handleFileUpload(data);
   };
+
+  // Refresh capability metadata when an active workspace version advances in Data Model.
+  useEffect(() => {
+    const wsId = activeWorkspace?.workspace_id;
+    const wsVersion = activeWorkspace?.version;
+    if (!wsId || wsVersion == null) return undefined;
+    const nextKey = `${wsId}:${wsVersion}`;
+    const prevKey = capabilitiesVersionRef.current;
+    if (!prevKey || prevKey === nextKey || !prevKey.startsWith(`${wsId}:`)) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    const apiBase = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+    fetch(`${apiBase}/api/data-workspaces/${encodeURIComponent(wsId)}`, { signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => {
+        if (!controller.signal.aborted && payload?.capabilities) {
+          capabilitiesVersionRef.current = nextKey;
+          setWorkspaceCapabilities(payload.capabilities);
+          setRefineAllowed(payload.capabilities.refine ?? true);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [activeWorkspace?.workspace_id, activeWorkspace?.version]);
 
   const handleClosePreview = useCallback(() => setShowDataPreview(false), []);
   const handleCloseRawViewer = useCallback(() => setShowRawViewer(false), []);
@@ -457,6 +517,7 @@ function AppContent({ platformHubLink }) {
     savedName: savedDataset?.name,
     rowCount: workingRows.length,
     fieldCount: uploadedData?.schema?.length ?? Object.keys(workingRows[0] || {}).length,
+    tableCount: activeWorkspace?.sources?.length || 1,
     canSave: canSaveWorkingDataset,
     canModel: Boolean(activeWorkspace?.workspace_id && activeWorkspace?.primary_source_id),
   } : null;
@@ -480,8 +541,19 @@ function AppContent({ platformHubLink }) {
       refineUnavailableReason={refineUnavailableReason}
       tool={activeDataTool}
       setTool={setActiveDataTool}
-      powerQuery={<DataCleaningForm embedded visible={activeDataTool === 'query'} workingWorkspace={activeWorkspace} workingDatasetName={workingDataset?.name}
-        onWorkingRefine={handleWorkingRefine} onApplyComplete={() => setFilteredData(null)} onApplyingRefine={setIsApplyingRefine} />}
+      powerQuery={
+        <DataCleaningForm
+          embedded
+          visible={activeDataTool === 'query'}
+          workingWorkspace={activeWorkspace}
+          workingDatasetName={workingDataset?.name}
+          workspaceCapabilities={workspaceCapabilities}
+          initialTargetSourceId={preferredRefineSourceId}
+          onWorkingRefine={handleWorkingRefine}
+          onApplyComplete={() => setFilteredData(null)}
+          onApplyingRefine={setIsApplyingRefine}
+        />
+      }
       actions={{
         save: () => setShowSaveDataset(true),
         upload: () => openSourcePanel('upload'),
@@ -591,6 +663,8 @@ function AppContent({ platformHubLink }) {
               key={cleaningFormProps?.mlStudioMode ? 'ml-studio' : activeWorkspace?.workspace_id || 'local'}
               workingWorkspace={cleaningFormProps?.mlStudioMode ? null : activeWorkspace}
               workingDatasetName={workingName}
+              workspaceCapabilities={cleaningFormProps?.mlStudioMode ? null : workspaceCapabilities}
+              initialTargetSourceId={cleaningFormProps?.mlStudioMode ? null : preferredRefineSourceId}
               onWorkingRefine={handleWorkingRefine}
               closeForm={() => {
                 if (cleaningFormProps && cleaningFormProps.onClose) {

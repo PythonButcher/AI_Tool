@@ -50,9 +50,11 @@ test('storage failure preserves dashboard and permits a deliberate retry', () =>
 
 test('explicit dashboard targeting preserves the other board and deduplicates per board', () => {
   mount();
+  expect(context.analyticsWorkspace.lastView).toBe('explore');
   act(() => context.updateAnalyticsWorkspace(workspace => ({ ...workspace, dashboards: [...workspace.dashboards, emptyDashboard('Other', 'other')] })));
   act(() => context.addDashboardResults([{ artifact }], 'other'));
   expect(context.analyticsWorkspace.activeDashboardId).toBe('other');
+  expect(context.analyticsWorkspace.lastView).toBe('dashboards');
   expect(context.analyticsWorkspace.dashboards[0].items).toHaveLength(0);
   act(() => expect(context.addDashboardResults([{ artifact }], 'other').skipped).toBe(1));
   act(() => expect(context.addDashboardResults([{ artifact }], 'dashboard-primary').added).toHaveLength(1));

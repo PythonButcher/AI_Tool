@@ -511,7 +511,15 @@ def execute_query(payload: dict) -> dict:
                       "aligned_rows": aligned_rows,
                       "filters": compare.get("filters", filters),
                       "alignment": "category" if kind == "segment" else "period_position", "truncated": len(prior_rows) > 10000}
-    return clean({**base, "columns": columns, "rows": rows, "summary": summary, "pivot": pivot, "comparison": comparison,
+    result = clean({**base, "columns": columns, "rows": rows, "summary": summary, "pivot": pivot, "comparison": comparison,
                   "row_count": len(current), "total_result_rows": total, "limit": limit, "offset": offset,
                   "truncated": offset + len(rows) < total, "filters": filters,
                   "period": {"field": period_field, "start": str(start.date()), "end": str(end.date())} if period else None})
+    # A publisher can re-run the exact selected output, including its query and
+    # paging, without treating the client's copy of the result rows as authoritative.
+    identity = {"source": payload["source"], "query": query,
+                "result": {key: value for key, value in result.items() if key != "executed_at"}}
+    result["result_fingerprint"] = hashlib.sha256(json.dumps(
+        identity, sort_keys=True, separators=(",", ":"), default=str,
+    ).encode("utf-8")).hexdigest()
+    return result

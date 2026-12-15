@@ -10,6 +10,7 @@ import json
 from typing import Any, Dict, Optional
 
 from backend.db.backend_db import get_db_connection
+from backend.repositories.source_workspace_repository import get_source
 
 
 CONTRACT_VERSION = "multi_source_relationships_v1"
@@ -33,7 +34,8 @@ def _deserialize(row) -> Dict[str, Any]:
         "right_source_id": row["right_source_id"],
         "field_pairs": json.loads(row["field_pairs_json"]),
         "cardinality": row["cardinality"],
-        "join_behavior": row["join_behavior"],
+        "execution_mode": row["execution_mode"],
+        "join_behavior": row["join_behavior"] if row["execution_mode"] == "legacy_merge" else None,
         "filter_direction": row["filter_direction"],
         "is_active": bool(row["is_active"]),
         "is_suggested": bool(row["is_suggested"]),
@@ -80,29 +82,48 @@ def _require_member(conn, workspace_id: str, source_id: str) -> None:
         )
 
 
-def create_relationship(record: Dict[str, Any]) -> Dict[str, Any]:
+def _require_activation_snapshot(conn, workspace, fingerprints, expected_workspace_version):
+    """Reject evidence computed before a concurrent graph or source change."""
+    if expected_workspace_version is None:
+        return
+    changed = workspace["version"] != expected_workspace_version
+    for identity in fingerprints.values():
+        current = get_source(identity["source_id"], connection=conn)
+        if current is None or any(current[field] != value for field, value in identity.items()):
+            changed = True
+    if changed:
+        raise SourceRelationshipRepositoryError(
+            "relationship_version_conflict",
+            "The workspace changed during validation. Refresh the model and try again.",
+        )
+
+
+def create_relationship(
+    record: Dict[str, Any], *, expected_workspace_version: Optional[int] = None
+) -> Dict[str, Any]:
     """Create one isolated relationship and advance the workspace model version."""
     conn = get_db_connection()
     try:
-        conn.execute("BEGIN")
-        _require_workspace(conn, record["workspace_id"])
+        conn.execute("BEGIN IMMEDIATE")
+        workspace = _require_workspace(conn, record["workspace_id"])
         _require_member(conn, record["workspace_id"], record["left_source_id"])
         _require_member(conn, record["workspace_id"], record["right_source_id"])
+        _require_activation_snapshot(conn, workspace, record.get("source_fingerprints", {}), expected_workspace_version)
         conn.execute(
             """
             INSERT INTO workspace_relationships (
                 relationship_id, workspace_id, left_source_id, right_source_id,
-                field_pairs_json, cardinality, join_behavior, filter_direction,
+                field_pairs_json, cardinality, join_behavior, execution_mode, filter_direction,
                 is_active, is_suggested, is_confirmed, validation_state,
                 diagnostics_json, source_fingerprints_json, version, created_at,
                 updated_at, validated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 record["relationship_id"], record["workspace_id"],
                 record["left_source_id"], record["right_source_id"],
                 json.dumps(record["field_pairs"]), record["cardinality"],
-                record["join_behavior"], record["filter_direction"],
+                record.get("join_behavior") or "left", record["execution_mode"], record["filter_direction"],
                 int(record["is_active"]), int(record["is_suggested"]),
                 int(record["is_confirmed"]), record["validation_state"],
                 json.dumps(record.get("diagnostics", [])),
@@ -169,6 +190,7 @@ def update_relationship(
     changes: Dict[str, Any],
     *,
     expected_version: Optional[int] = None,
+    expected_workspace_version: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Apply a bounded update with optimistic concurrency and monotonic versioning."""
     allowed_columns = {
@@ -185,8 +207,8 @@ def update_relationship(
 
     conn = get_db_connection()
     try:
-        conn.execute("BEGIN")
-        _require_workspace(conn, workspace_id)
+        conn.execute("BEGIN IMMEDIATE")
+        workspace = _require_workspace(conn, workspace_id)
         existing_row = conn.execute(
             "SELECT * FROM workspace_relationships WHERE workspace_id = ? AND relationship_id = ?",
             (workspace_id, relationship_id),
@@ -206,6 +228,7 @@ def update_relationship(
         right_source_id = changes.get("right_source_id", existing_row["right_source_id"])
         _require_member(conn, workspace_id, left_source_id)
         _require_member(conn, workspace_id, right_source_id)
+        _require_activation_snapshot(conn, workspace, changes.get("source_fingerprints", {}), expected_workspace_version)
 
         database_names = {
             "field_pairs": "field_pairs_json",

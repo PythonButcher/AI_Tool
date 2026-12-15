@@ -103,6 +103,22 @@ class AuthorizationTests(unittest.TestCase):
         outside = harness_validation.paths_outside_patterns(changed, ["project_docs/active/reviews/**"])
         self.assertEqual(outside, ["backend/service.py"])
 
+    def test_phase_diff_distinguishes_harness_maintenance_from_out_of_scope_work(self) -> None:
+        errors: list[str] = []
+        changed = {"AGENTS.md", "frontend/frontend/src/App.jsx"}
+        with mock.patch.object(harness_validation, "_git_paths", return_value=changed):
+            harness_validation.check_authorized_diff(Path("."), valid_authorization(), errors)
+        self.assertEqual(errors, ["Changed paths exceed allowed_paths: frontend/frontend/src/App.jsx"])
+
+    def test_phase_diff_reports_an_unreadable_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            subprocess.run(["git", "init", "--quiet"], cwd=root, check=True)
+            errors: list[str] = []
+            harness_validation.check_authorized_diff(root, valid_authorization(), errors)
+        self.assertEqual(len(errors), 1)
+        self.assertIn(f"Cannot audit phase diff with git diff --name-only {'a' * 40}", errors[0])
+
     def test_accepted_snapshot_rejects_changed_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -173,6 +189,16 @@ class StatusAndHandoffTests(unittest.TestCase):
             harness_validation.check_handoffs(root, "Antigravity", "blocked_harness_phase", errors)
         self.assertTrue(any("requires backend_contract_ready" in error for error in errors))
         self.assertTrue(any("exactly one" in error for error in errors))
+
+    def test_gemini_handoff_waits_for_user_and_requires_a_bounded_assignment(self) -> None:
+        temporary = self._status_root(status_text(**{"Current Owner": "Gemini", "Automatic Continuation": "`WAIT_FOR_USER`"}))
+        with temporary:
+            root = Path(temporary.name)
+            errors: list[str] = []
+            harness_validation.check_execution_status(root, valid_authorization(), errors)
+            self.assertEqual(errors, [])
+            harness_validation.check_handoffs(root, "Gemini", "backend_contract_ready", errors)
+            self.assertEqual(errors, ["Gemini ownership requires exactly one bounded active handoff."])
 
     def test_repair_requires_visible_blocker(self) -> None:
         temporary = self._status_root(status_text(**{"Active Handoff": "`project_docs/active/ai_hand_off/repair.md`"}))
@@ -331,6 +357,54 @@ class FrontendHandoffIntegrityTests(unittest.TestCase):
             errors = harness_validation.validate_frontend_handoff_worktree(root, handoff, require_changes=True)
         self.assertTrue(any("exceeding its 40-line budget" in error for error in errors))
 
+    def test_css_and_tests_do_not_consume_implementation_diff_budget(self) -> None:
+        temporary, root, handoff = self._repository()
+        with temporary:
+            test_file = root / "frontend/frontend/src/Feature.test.jsx"
+            test_file.write_text("it('renders', () => {});\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(
+                ["git", "-c", "user.name=Harness", "-c", "user.email=harness@example.test", "commit", "-qm", "add test"],
+                cwd=root,
+                check=True,
+            )
+            with handoff.open("a", encoding="utf-8") as stream:
+                stream.write("- `frontend/frontend/src/Feature.test.jsx`\n")
+            (root / "frontend/frontend/src/Feature.jsx").write_text(
+                "export default function Feature({ pct = '50%' }) {\n"
+                "  return <div className=\"feature\" style={{ '--progress': pct }}>Ready</div>;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (root / "frontend/frontend/src/Feature.css").write_text(
+                "\n".join(f".feature-step-{i} {{ opacity: 1; }}" for i in range(80)) + "\n",
+                encoding="utf-8",
+            )
+            test_file.write_text(
+                "\n".join(f"it('case {i}', () => {{}});" for i in range(80)) + "\n",
+                encoding="utf-8",
+            )
+            errors = harness_validation.validate_frontend_handoff_worktree(root, handoff, require_changes=True)
+        self.assertEqual(errors, [])
+
+    def test_modular_component_targets_up_to_twelve_and_unbounded_budget_pass(self) -> None:
+        temporary, root, handoff = self._repository()
+        with temporary:
+            text = handoff.read_text(encoding="utf-8").replace("**Maximum Diff Lines**: 40", "**Maximum Diff Lines**: none")
+            text = text.replace("**Required Change Coverage**: all target files", "**Required Change Coverage**: only the named required subset")
+            extra_targets = []
+            for i in range(1, 9):
+                rel = f"frontend/frontend/src/Part{i}.jsx"
+                (root / rel).write_text(f"export function Part{i}() {{ return <span>{i}</span>; }}\n", encoding="utf-8")
+                extra_targets.append(f"- `{rel}`")
+            handoff.write_text(text + "\n" + "\n".join(extra_targets) + "\n", encoding="utf-8")
+            (root / "frontend/frontend/src/Feature.jsx").write_text(
+                "export default function Feature() {\n  return <div className=\"feature\">Updated</div>;\n}\n",
+                encoding="utf-8",
+            )
+            errors = harness_validation.validate_frontend_handoff_worktree(root, handoff, require_changes=True)
+        self.assertEqual(errors, [])
+
 
 class MutationPolicyTests(unittest.TestCase):
     def test_frontend_read_is_allowed(self) -> None:
@@ -351,6 +425,32 @@ class MutationPolicyTests(unittest.TestCase):
     def test_gemini_file_is_always_protected(self) -> None:
         event = {"tool_name": "Write", "tool_input": {"file_path": "GEMINI.md", "content": "x"}}
         self.assertIn("GEMINI.md", mutation_policy.evaluate_event(event) or "")
+
+    def test_patch_references_are_not_edit_targets(self) -> None:
+        event = {
+            "tool_name": "apply_patch",
+            "tool_input": {"patch": "*** Update File: AGENTS.md\n+Preserve GEMINI.md and frontend/frontend/src/App.jsx."},
+        }
+        with mock.patch.object(mutation_policy, "_authorization", return_value=valid_authorization()) as authorization:
+            self.assertIsNone(mutation_policy.evaluate_event(event))
+        authorization.assert_not_called()
+
+    def test_harness_maintenance_does_not_authorize_a_product_change(self) -> None:
+        event = {
+            "tool_name": "apply_patch",
+            "tool_input": "*** Update File: AGENTS.md\n*** Update File: publishing_portal/src/App.jsx",
+        }
+        with mock.patch.object(mutation_policy, "_authorization", return_value=valid_authorization()):
+            reason = mutation_policy.evaluate_event(event)
+        self.assertIn("frontend mutations are not authorized", reason or "")
+
+    def test_patch_move_checks_destination(self) -> None:
+        event = {"tool_name": "apply_patch", "tool_input": "*** Update File: AGENTS.md\n*** Move to: docs/../GEMINI.md"}
+        self.assertIn("GEMINI.md", mutation_policy.evaluate_event(event) or "")
+
+    def test_python_file_read_is_allowed(self) -> None:
+        event = {"tool_name": "Bash", "tool_input": {"command": "python -c \"print(open('frontend/frontend/src/App.jsx').read())\""}}
+        self.assertIsNone(mutation_policy.evaluate_event(event))
 
 
 class NavigationAndSkillTests(unittest.TestCase):

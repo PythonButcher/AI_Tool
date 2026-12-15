@@ -24,6 +24,7 @@ from backend.repositories.source_workspace_repository import (
     get_source,
     get_source_private_locator,
     get_workspace,
+    register_derived_source,
     register_source_with_workspace,
     register_source_in_workspace,
     register_sources_with_workspace,
@@ -251,10 +252,77 @@ def register_managed_postgres_workspace(*, name: str, snapshots: list[Dict[str, 
             "workspace_id": workspace_id, "name": name, "version": 1, "workspace_kind": "postgres",
             "primary_source_id": records[0][0]["source_id"], "created_at": timestamp, "updated_at": timestamp,
         }
+        # Bind constraint evidence to this import's source IDs. Two imports of
+        # the same schema must never infer relationships across their snapshots.
+        source_ids = {
+            snapshot["table_key"]: source["source_id"]
+            for snapshot, (source, _) in zip(snapshots, records)
+            if "table_key" in snapshot
+        }
+        for snapshot, (source, _) in zip(snapshots, records):
+            foreign_keys = [
+                {
+                    "constraint_name": foreign_key["constraint_name"],
+                    "right_source_id": source_ids[foreign_key["referenced_table"]],
+                    "field_pairs": foreign_key["field_pairs"],
+                }
+                for foreign_key in snapshot.get("foreign_keys", [])
+            ]
+            if foreign_keys:
+                source["private_locator"]["postgres_foreign_keys"] = foreign_keys
         sources, workspace = register_sources_with_workspace(workspace=workspace, sources_and_memberships=records)
         cleanup.pop_all()
     return {"source": sources[0], "sources": sources, "workspace": workspace,
             "analysis_context": build_analysis_context(workspace, [workspace["primary_source_id"]])}
+
+
+def register_managed_derived_source(
+    *,
+    file_bytes: bytes,
+    filename: str,
+    dataframe: pd.DataFrame,
+    semantic_model: Dict[str, Any],
+    governance_policy: Dict[str, Any],
+    governance_readiness: Dict[str, Any],
+    preview: list[Dict[str, Any]],
+    source_kind: str = "upload",
+    name: Optional[str] = None,
+    schema_version: int = 1,
+    postgres_foreign_keys: Optional[list[Dict[str, Any]]] = None,
+    on_transaction,
+) -> Any:
+    """Persist derived snapshot bytes and commit a caller-supplied workspace transaction atomically."""
+    timestamp = _utc_now()
+    managed_path, source_record = _managed_source(
+        filename=filename,
+        file_bytes=file_bytes,
+        dataframe=dataframe,
+        semantic_model=semantic_model,
+        governance_policy=governance_policy,
+        governance_readiness=governance_readiness,
+        preview=preview,
+        timestamp=timestamp,
+        source_kind=source_kind,
+        schema_version=schema_version,
+        name=name,
+    )
+    if postgres_foreign_keys:
+        source_record["private_locator"]["postgres_foreign_keys"] = postgres_foreign_keys
+
+    created_file = False
+    try:
+        with managed_path.open("xb") as managed_file:
+            created_file = True
+            managed_file.write(file_bytes)
+        return register_derived_source(source=source_record, on_transaction=on_transaction)
+    except SourceWorkspaceRepositoryError as exc:
+        if created_file:
+            managed_path.unlink(missing_ok=True)
+        raise WorkspaceContextError(exc.code, str(exc)) from exc
+    except Exception:
+        if created_file:
+            managed_path.unlink(missing_ok=True)
+        raise
 
 
 def register_managed_upload(

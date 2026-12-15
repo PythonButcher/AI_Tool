@@ -20,6 +20,39 @@ function Workbench({ sourceContext, dataRows = rows }) {
     sourceContext={sourceContext} actions={{}} />;
 }
 
+test('toggles the selected inline tool back to working rows and switches directly between tools', () => {
+  render(<Workbench />);
+  const inspect = screen.getByRole('button', { name: 'Inspect rows' });
+  const validate = screen.getByRole('button', { name: 'Validate values' });
+  const summary = screen.getByRole('button', { name: 'Summarize rows' });
+  expect(screen.queryByRole('button', { name: 'Check keys' })).not.toBeInTheDocument();
+  const expectWorkingRows = () => {
+    expect(inspect).toHaveAttribute('aria-pressed', 'true');
+    expect(within(screen.getByRole('table', { name: 'Working rows' })).getAllByText('North')).toHaveLength(25);
+    expect(screen.getByText('1–25 of 28 rows')).toBeVisible();
+  };
+
+  fireEvent.click(validate);
+  expect(screen.getByRole('heading', { name: 'Validate values' })).toBeVisible();
+  expect(validate).toHaveAttribute('aria-pressed', 'true');
+  expect(inspect).toHaveAttribute('aria-pressed', 'false');
+
+  fireEvent.click(validate);
+  expect(validate).toHaveAttribute('aria-pressed', 'false');
+  expectWorkingRows();
+
+  fireEvent.click(validate);
+  fireEvent.click(summary);
+  expect(screen.getByRole('heading', { name: 'Summarize rows' })).toBeVisible();
+  expect(summary).toHaveAttribute('aria-pressed', 'true');
+  expect(validate).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.queryByRole('table', { name: 'Working rows' })).not.toBeInTheDocument();
+
+  fireEvent.click(summary);
+  expect(summary).toHaveAttribute('aria-pressed', 'false');
+  expectWorkingRows();
+});
+
 test('pages the original rows and checks duplicates and completeness outside the first page', () => {
   render(<Workbench />);
   expect(screen.getByText('1–25 of 28 rows')).toBeVisible();
@@ -74,7 +107,7 @@ test('combines preview rules and leaves quality checks on the complete working r
   const matching = within(screen.getByRole('table', { name: 'Matching rows' }));
   expect(matching.getAllByRole('row')).toHaveLength(3);
   expect(matching.queryByText('28')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Inspect rows' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Filter rows' }));
   expect(screen.getByText('1–2 of 2 rows')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Filter rows' }));
   expect(screen.getByRole('group', { name: 'Rule 2' })).toBeVisible();
@@ -113,24 +146,6 @@ test('validates values beyond the first page and independently of a preview filt
   expect(failureRows()).toEqual(['27', '28']);
 });
 
-test('checks a composite key and separates repeated keys from incomplete rows', () => {
-  const orders = [
-    ...Array.from({ length: 25 }, (_, i) => ({ Id: i + 1, Region: 'North' })),
-    { Id: 1, Region: 'South' }, { Id: 2, Region: 'North' }, { Id: 3, Region: ' ' }, { Id: null, Region: 'North' },
-  ];
-  render(<Workbench dataRows={orders} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Check keys' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Region' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Run key check' }));
-  expect(screen.getByRole('status')).toHaveTextContent('2 rows with missing key values · 2 rows with repeated keys.');
-  const issueRows = () => within(screen.getByRole('table', { name: 'Key issues' })).getAllByRole('rowheader').map(cell => cell.textContent);
-  expect(issueRows()).toEqual(['2', '27', '28', '29']);
-  fireEvent.change(screen.getByRole('combobox', { name: 'Show issue' }), { target: { value: 'missing' } });
-  expect(issueRows()).toEqual(['28', '29']);
-  fireEvent.change(screen.getByRole('combobox', { name: 'Show issue' }), { target: { value: 'repeated' } });
-  expect(issueRows()).toEqual(['2', '27']);
-});
-
 test('summarizes by two fields while counting null and nonnumeric measures as rows', () => {
   const orders = [
     ...Array.from({ length: 25 }, () => ({ Region: 'North', Status: 'Open', Amount: 5 })),
@@ -154,7 +169,36 @@ test('summarizes by two fields while counting null and nonnumeric measures as ro
 
 test('requires loaded rows before enabling the new checks', () => {
   render(<Workbench dataRows={[]} />);
-  for (const name of ['Summarize rows', 'Validate values', 'Check keys']) {
+  for (const name of ['Summarize rows', 'Validate values']) {
     expect(screen.getByRole('button', { name })).toBeDisabled();
   }
+});
+
+test('enables Power Query and displays table count when backend reports an eligible multi-table model', () => {
+  function MultiTableWorkbench() {
+    const [tool, setTool] = useState('rows');
+    return (
+      <DataToolsWorkbench
+        dataset={{ name: 'Court Model', tableCount: 3, canSave: true, canModel: true }}
+        rows={rows}
+        metrics={[]}
+        tool={tool}
+        setTool={setTool}
+        filteredRows={null}
+        setFilteredRows={jest.fn()}
+        canRefine
+        powerQuery={<div role="region" aria-label="Power Query Editor">Multi-table editor</div>}
+        actions={{ save: jest.fn(), upload: jest.fn(), openHub: jest.fn(), openModel: jest.fn() }}
+      />
+    );
+  }
+
+  render(<MultiTableWorkbench />);
+  const stats = screen.getByLabelText('Working dataset details');
+  expect(within(stats).getByText('Tables')).toBeVisible();
+  expect(within(stats).getByText('3')).toBeVisible();
+  const pqBtn = screen.getByRole('button', { name: 'Power Query' });
+  expect(pqBtn).toBeEnabled();
+  fireEvent.click(pqBtn);
+  expect(screen.getByRole('region', { name: 'Power Query Editor' })).toBeVisible();
 });

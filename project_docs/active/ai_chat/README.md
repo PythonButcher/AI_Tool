@@ -1,12 +1,10 @@
 # AI Chat Business Workspace
 
-The current extension is [model routing](../contracts/ai_chat_model_routing.md): economical explanations, explicit deeper reasoning and local execution for direct BI calculations. Model commentary stays distinct from verified numerical results.
+AI Chat uses [model routing](../contracts/ai_chat_model_routing.md) for explanations, explicit deeper reasoning, and local execution of direct BI calculations. Model commentary stays distinct from verified numerical results.
 
-Phase 14 delivers a question-to-dashboard improvement. Codex owns backend and frontend under the user's 2026-10-10 authorization; the user owns final visual acceptance. The sole [active gate](../active_gate/README.md) controls execution and [status](../status/project_execution_status.md) owns delivery truth.
+The [active gate](../active_gate/README.md) controls current execution and [status](../status/project_execution_status.md) records verification and ownership.
 
-The existing BI-first shell, deterministic metric resolver, typed follow-ups and artifact exports remain the foundation. Source inspection found context gaps in natural breakdown/trend requests, silent metric ambiguity, chart pinning that loses provenance, and missing request lifecycle guards.
-
-Implement in this order: improve grounded follow-ups and temporal grouping; independently execute bounded dashboard draft items; preserve selected result snapshots additively on the local dashboard; improve chat reliability and data-aware starting prompts; verify representative integrated journeys and build the frontend. Each step is independently reviewable and stays within existing analytical capabilities.
+The BI workspace supports grounded metric follow-ups, relative months and category comparisons. Requests such as “Compare Online and Retail revenue last month” apply both constraints to the same calculation. When the date field or category scope is ambiguous, the service asks for clarification or returns a specific unsupported result. The [response contract](../contracts/decision_objects.md) describes how results carry metric definitions, dimensions, filters and row counts.
 
 Dashboard results must retain their source identity and filters. Stored snapshots are explicitly fixed results; dashboard slicers and a different active dataset must not silently recompute them. Draft selection and titles are editable; numerical changes require another backend execution. Multi-source work always uses the governed resolver.
 

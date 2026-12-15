@@ -1,3 +1,5 @@
+> Historical reference. Relative periods and category comparisons shipped in `e0275d7c`. See [AI Chat scope](../active/ai_chat/README.md) for current behavior.
+
 Goal: Improve how Devstream AI Chat interprets everyday requests for relative months and category comparisons, then return the implementation and verification evidence to Codex for review.
 
 ## User Outcome
@@ -8,7 +10,7 @@ Users can ask “How much revenue did we make last month?” or “Compare reven
 
 This is a prepared backend assignment for Claude Opus 5.5 to use when the user gives it directly. Read `AGENTS.md`, `project_docs/INDEX.md`, the execution status, phase authorization, and sole active gate. Follow the authorization recorded for the work and surface any conflict to Codex before editing backend code. Codex owns integration review and any gate or contract updates.
 
-Read [AI Chat scope](README.md), the BI grounding and refinement sections of [the response contract](../contracts/decision_objects.md), and the [model routing contract](../contracts/ai_chat_model_routing.md). Use the normal `POST /api/decision/chat/turns` entry point for verification.
+Read [AI Chat scope](../active/ai_chat/README.md), the BI grounding and refinement sections of [the response contract](../active/contracts/decision_objects.md), and the [model routing contract](../active/contracts/ai_chat_model_routing.md). Use the normal `POST /api/decision/chat/turns` entry point for verification.
 
 Target `backend/decision_engine/chat_service.py`, `backend/decision_engine/bi_intent.py` if a focused parser change belongs there, and `tests/test_decision_chat_workspace.py`. Inspect `backend/services/metric_resolver.py` and `backend/nlp_engine/nlp_interpreter.py` as needed to understand execution and fallback. Keep changes within the semantic metric path and its existing response contract. Preserve the frontend, raw interpreter, provider routing, dependency set, and unrelated worktree edits.
 
