@@ -243,6 +243,7 @@ export default function DataToolsWorkbench({
           {dataset && <dl className="dt-hero__stats" aria-label="Working dataset details">
             <div><dt>Rows loaded</dt><dd>{rows.length.toLocaleString()}</dd></div>
             <div><dt>Fields</dt><dd>{fields.length.toLocaleString()}</dd></div>
+            {dataset.tableCount > 1 && <div><dt>Tables</dt><dd>{dataset.tableCount.toLocaleString()}</dd></div>}
           </dl>}
           <div className="dt-hero__actions">
             {dataset?.canSave && <button type="button" className="dt-button dt-button--primary" onClick={actions.save} disabled={isApplyingRefine}><FaSave aria-hidden="true" /> Save Dataset</button>}

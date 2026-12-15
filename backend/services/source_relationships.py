@@ -6,6 +6,7 @@ dataframes, returns joined rows, or changes the existing single-source context.
 
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import datetime, timezone
 from hashlib import sha256
 from itertools import combinations
@@ -22,6 +23,7 @@ from pandas.api.types import (
     is_string_dtype,
 )
 
+from backend.db.backend_db import get_db_connection
 from backend.repositories.source_relationship_repository import (
     SourceRelationshipRepositoryError,
     create_relationship as persist_relationship,
@@ -746,6 +748,23 @@ def _evaluate_relationship(
     }
 
 
+def evaluate_relationship_with_frames(
+    relationship: Dict[str, Any],
+    *,
+    frame_cache: Dict[str, Any],
+    preview: bool = False,
+) -> Dict[str, Any]:
+    """Evaluate a configured relationship against caller-supplied candidate dataframes."""
+    return _evaluate_relationship(relationship, preview=preview, frame_cache=frame_cache)
+
+
+def relationship_source_fingerprints(
+    left_source: Dict[str, Any], right_source: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Build the validation fingerprint snapshot binding a relationship to two sources."""
+    return _source_fingerprints(left_source, right_source)
+
+
 def preview_relationship_keys(workspace_id: str, payload: Dict[str, Any]) -> list[Dict[str, Any]]:
     """Check selected join fields and cardinality without saving or activating a relationship."""
     contract = _normalize_contract(payload, require_sources=True)
@@ -957,6 +976,29 @@ def _normalized_field_name(field: str) -> str:
     return re.sub(r"[^a-z0-9]", "", field.lower())
 
 
+def _derivation_ancestors(source_ids: Iterable[str]) -> Dict[str, str]:
+    """Map ancestor source IDs to the current member source ID derived from them."""
+    ancestors: Dict[str, str] = {}
+    with closing(get_db_connection()) as conn:
+        for member_id in source_ids:
+            current = member_id
+            visited = {current}
+            while True:
+                row = conn.execute(
+                    "SELECT lineage_json FROM saved_dataset_derivations WHERE source_id = ?",
+                    (current,),
+                ).fetchone()
+                if not row or not row["lineage_json"]:
+                    break
+                parent_id = json.loads(row["lineage_json"]).get("parent_source_id")
+                if not parent_id or parent_id in visited:
+                    break
+                visited.add(parent_id)
+                ancestors.setdefault(parent_id, member_id)
+                current = parent_id
+    return ancestors
+
+
 def _postgres_candidates(workspace: Dict[str, Any]) -> list[Dict[str, Any]]:
     """Suggest declared keys recorded with the snapshots, with no database connection."""
     candidates = {}
@@ -965,10 +1007,13 @@ def _postgres_candidates(workspace: Dict[str, Any]) -> list[Dict[str, Any]]:
         source = get_source(member["source_id"])
         if source is not None:
             fields_by_source[source["source_id"]] = {column["name"] for column in source["schema"]}
+    ancestor_to_member = _derivation_ancestors(fields_by_source.keys())
     for fk_source_id, fk_fields in fields_by_source.items():
         locator = get_source_private_locator(fk_source_id) or {}
         for constraint in locator.get("postgres_foreign_keys", []):
             referenced_id = constraint["right_source_id"]
+            if referenced_id not in fields_by_source:
+                referenced_id = ancestor_to_member.get(referenced_id, referenced_id)
             referenced_fields = fields_by_source.get(referenced_id, set())
             pairs = constraint["field_pairs"]
             if any(pair["left_field"] not in fk_fields or pair["right_field"] not in referenced_fields for pair in pairs):

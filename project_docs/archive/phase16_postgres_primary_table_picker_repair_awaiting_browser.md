@@ -1,3 +1,5 @@
+**Archived engineering reference.** The picker repair passed all 14 focused tests and the production build. User browser acceptance remains pending.
+
 Goal: Keep the PostgreSQL picker usable when a choice-required response contains malformed candidate evidence.
 
 REPAIR REQUIRED

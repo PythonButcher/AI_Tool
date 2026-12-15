@@ -18,6 +18,7 @@ from backend.services.dataset_context import load_datahub_dataset, safe_json_rec
 from backend.services.primary_table_inference import ModelLink, ModelTable, qualified, recommend_primary_table
 from backend.services.semantic_model import infer_semantic_model_from_dataframe
 from backend.services.workspace_context import build_analysis_context, register_managed_postgres_workspace
+from backend.services.workspace_preparation import get_workspace_capabilities
 from backend.utils.global_state import set_governance_state, set_semantic_model, set_uploaded_df
 
 
@@ -413,5 +414,6 @@ def _activate(envelope, frame, readiness):
     set_uploaded_df(frame)
     set_governance_state(readiness["policy"], readiness)
     set_semantic_model(model)
+    capabilities = get_workspace_capabilities(envelope["workspace"]["workspace_id"])
     return {**envelope, "data_preview": safe_json_records(frame.head()), "full_data": safe_json_records(frame),
-            "semantic_model": model, "governance_readiness": readiness}
+            "semantic_model": model, "governance_readiness": readiness, "capabilities": capabilities}

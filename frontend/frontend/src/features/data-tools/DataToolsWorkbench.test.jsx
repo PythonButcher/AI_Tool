@@ -173,3 +173,32 @@ test('requires loaded rows before enabling the new checks', () => {
     expect(screen.getByRole('button', { name })).toBeDisabled();
   }
 });
+
+test('enables Power Query and displays table count when backend reports an eligible multi-table model', () => {
+  function MultiTableWorkbench() {
+    const [tool, setTool] = useState('rows');
+    return (
+      <DataToolsWorkbench
+        dataset={{ name: 'Court Model', tableCount: 3, canSave: true, canModel: true }}
+        rows={rows}
+        metrics={[]}
+        tool={tool}
+        setTool={setTool}
+        filteredRows={null}
+        setFilteredRows={jest.fn()}
+        canRefine
+        powerQuery={<div role="region" aria-label="Power Query Editor">Multi-table editor</div>}
+        actions={{ save: jest.fn(), upload: jest.fn(), openHub: jest.fn(), openModel: jest.fn() }}
+      />
+    );
+  }
+
+  render(<MultiTableWorkbench />);
+  const stats = screen.getByLabelText('Working dataset details');
+  expect(within(stats).getByText('Tables')).toBeVisible();
+  expect(within(stats).getByText('3')).toBeVisible();
+  const pqBtn = screen.getByRole('button', { name: 'Power Query' });
+  expect(pqBtn).toBeEnabled();
+  fireEvent.click(pqBtn);
+  expect(screen.getByRole('region', { name: 'Power Query Editor' })).toBeVisible();
+});

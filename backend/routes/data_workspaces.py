@@ -18,6 +18,7 @@ from backend.services.workspace_context import (
     resolve_analysis_context,
     update_source_position,
 )
+from backend.services.workspace_preparation import get_workspace_capabilities
 
 
 data_workspaces_bp = Blueprint("data_workspaces_bp", __name__, url_prefix="/api")
@@ -83,7 +84,7 @@ def get_data_workspace(workspace_id):
     workspace = get_workspace(workspace_id)
     if workspace is None:
         return jsonify({"error": {"code": "workspace_not_found", "message": f"Workspace '{workspace_id}' was not found."}}), 404
-    return jsonify({"workspace": workspace}), 200
+    return jsonify({"workspace": workspace, "capabilities": get_workspace_capabilities(workspace_id)}), 200
 
 
 @data_workspaces_bp.route("/data-workspaces/<workspace_id>/business-objects", methods=["GET", "POST"])

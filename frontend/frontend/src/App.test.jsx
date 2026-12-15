@@ -702,3 +702,131 @@ test('a completed upload does not replace a connection panel opened while it was
   expect(screen.queryByText('customer-43')).not.toBeInTheDocument();
   expect(screen.getByPlaceholderText('https://api.example.com/data')).toBeVisible();
 });
+
+test('multi-table PostgreSQL model opens Power Query, prepares payments while keeping cases primary, and saves/reopens', async () => {
+  const mkCaps = (paymentsId) => ({
+    refine: true,
+    save_kind: 'model',
+    refine_mode: 'multi_table',
+    refine_unavailable_reason: null,
+    refine_members: [
+      { source_id: 'src-cases', name: 'court.cases', qualified_name: 'court.cases', schema_name: 'court', table_name: 'cases', alias: 'cases', role: 'primary', source_kind: 'sql', row_count: 4, column_count: 2, eligible: true, unavailable_code: null, unavailable_reason: null },
+      { source_id: 'src-status', name: 'court.case_status', qualified_name: 'court.case_status', schema_name: 'court', table_name: 'case_status', alias: 'case_status', role: 'lookup', source_kind: 'sql', row_count: 20, column_count: 2, eligible: true, unavailable_code: null, unavailable_reason: null },
+      { source_id: paymentsId, name: 'court.payments', qualified_name: 'court.payments', schema_name: 'court', table_name: 'payments', alias: 'payments', role: 'lookup', source_kind: 'sql', row_count: 5, column_count: 3, eligible: true, unavailable_code: null, unavailable_reason: null },
+    ],
+  });
+  const savedEntry = { dataset_id: 'saved-court', name: 'Court Model', kind: 'model', revision: 1 };
+  const initialOpen = {
+    dataset: savedEntry,
+    workspace: {
+      workspace_id: 'ws-court-1', version: 1, workspace_kind: 'postgres', primary_source_id: 'src-cases',
+      sources: [
+        { source_id: 'src-cases', alias: 'cases', role: 'primary' },
+        { source_id: 'src-status', alias: 'case_status', role: 'lookup' },
+        { source_id: 'src-payments-1', alias: 'payments', role: 'lookup' },
+      ],
+    },
+    source: { source_id: 'src-cases', name: 'court.cases', source_kind: 'sql' },
+    sources: [
+      { source_id: 'src-cases', name: 'court.cases', source_kind: 'sql' },
+      { source_id: 'src-status', name: 'court.case_status', source_kind: 'sql' },
+      { source_id: 'src-payments-1', name: 'court.payments', source_kind: 'sql' },
+    ],
+    analysis_context: { workspace_id: 'ws-court-1', workspace_version: 1, primary_source_id: 'src-cases', source_ids: ['src-cases', 'src-status', 'src-payments-1'], relationship_ids: ['rel-1'] },
+    semantic_model: { dimensions: [], metrics: [] },
+    data_preview: [{ 'cases.case_id': 1, 'payments.amount': 10 }],
+    full_data: [{ 'cases.case_id': 1, 'payments.amount': 10 }],
+    capabilities: mkCaps('src-payments-1'),
+  };
+  const appliedModel = {
+    workspace: {
+      workspace_id: 'ws-court-2', version: 1, workspace_kind: 'postgres', primary_source_id: 'src-cases',
+      sources: [
+        { source_id: 'src-cases', alias: 'cases', role: 'primary' },
+        { source_id: 'src-status', alias: 'case_status', role: 'lookup' },
+        { source_id: 'src-payments-2', alias: 'payments', role: 'lookup' },
+      ],
+    },
+    source: { source_id: 'src-cases', name: 'court.cases', source_kind: 'sql' },
+    sources: [
+      { source_id: 'src-cases', name: 'court.cases', source_kind: 'sql' },
+      { source_id: 'src-status', name: 'court.case_status', source_kind: 'sql' },
+      { source_id: 'src-payments-2', name: 'court.payments', source_kind: 'sql' },
+    ],
+    prepared_source_id: 'src-payments-2',
+    replaced_source_id: 'src-payments-1',
+    analysis_context: { workspace_id: 'ws-court-2', workspace_version: 1, primary_source_id: 'src-cases', source_ids: ['src-cases', 'src-status', 'src-payments-2'], relationship_ids: ['rel-2'] },
+    semantic_model: { dimensions: [], metrics: [] },
+    data_preview: [{ 'cases.case_id': 1, 'payments.note': 'WIRE' }],
+    full_data: [{ 'cases.case_id': 1, 'payments.note': 'WIRE' }],
+    capabilities: mkCaps('src-payments-2'),
+  };
+
+  axios.get.mockResolvedValue({ data: { datasets: [savedEntry] } });
+  axios.post.mockImplementation(async (url, payload) => {
+    if (url.endsWith('/saved-court/open')) return { data: initialOpen };
+    if (url.endsWith('/refine-preview')) {
+      if (payload.source_id === 'src-cases') {
+        return { data: { preview: [{ case_id: 1, caption: 'A' }], row_count: 4, schema: [{ name: 'case_id' }, { name: 'caption' }], source_fingerprint: 'sha256:cases', dependency_impact: { status: 'ok', blocking: false, warnings: [], errors: [] } } };
+      }
+      if (payload.source_id === 'src-payments-1') {
+        return { data: { preview: [{ payment_id: 1, case_id: 1, note: payload.steps.length ? 'wire' : '  wire  ' }], row_count: 5, schema: [{ name: 'payment_id' }, { name: 'case_id' }, { name: 'note' }], source_fingerprint: 'sha256:pay1', dependency_impact: { status: 'ok', blocking: false, warnings: [], errors: [] } } };
+      }
+      if (payload.source_id === 'src-payments-2') {
+        return { data: { preview: [{ payment_id: 1, case_id: 1, note: 'WIRE' }], row_count: 5, schema: [{ name: 'payment_id' }, { name: 'case_id' }, { name: 'note' }], source_fingerprint: 'sha256:pay2', dependency_impact: { status: 'ok', blocking: false, warnings: [], errors: [] } } };
+      }
+    }
+    if (url.endsWith('/refine-working')) return { data: appliedModel };
+    if (url.endsWith('/saved-datasets')) return { data: { dataset: { ...savedEntry, revision: 2 } } };
+    throw new Error(`Unexpected POST ${url}`);
+  });
+
+  await renderApp();
+  const navigation = within(screen.getByRole('navigation', { name: 'Main navigation' }));
+  fireEvent.click(navigation.getByRole('button', { name: 'Data Hub' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Open dataset' }));
+
+  const workspace = within(await screen.findByRole('region', { name: 'Workspace' }));
+  const refineButton = workspace.getByRole('button', { name: 'Refine data' });
+  expect(refineButton).toBeEnabled();
+  fireEvent.click(refineButton);
+
+  const editor = within(screen.getByRole('region', { name: 'Power Query Editor' }));
+  await editor.findByRole('table', { name: 'Current data — court.cases' });
+
+  const picker = editor.getByRole('combobox', { name: 'Target table' });
+  expect(picker).toHaveValue('src-cases');
+  fireEvent.change(picker, { target: { value: 'src-payments-1' } });
+  await editor.findByRole('table', { name: 'Current data — court.payments' });
+
+  fireEvent.click(editor.getByRole('button', { name: /Trim Whitespace/i }));
+  fireEvent.click(editor.getByRole('button', { name: 'Add Step' }));
+  fireEvent.click(editor.getByRole('button', { name: 'Preview court.payments' }));
+  await editor.findByRole('table', { name: 'Preview of applied steps — court.payments' });
+
+  fireEvent.click(editor.getByRole('button', { name: 'Apply to court.payments' }));
+  expect(await screen.findByText(/Refine changes applied/)).toBeVisible();
+
+  // Editor stays focused on prepared court.payments (src-payments-2) after Apply.
+  const refreshedEditor = within(screen.getByRole('region', { name: 'Power Query Editor' }));
+  expect(refreshedEditor.getByRole('combobox', { name: 'Target table' })).toHaveValue('src-payments-2');
+  const refreshedTable = within(await refreshedEditor.findByRole('table', { name: 'Current data — court.payments' }));
+  expect(refreshedTable.getByRole('cell', { name: 'WIRE' })).toBeVisible();
+
+  // Save Dataset saves the new working model with cases still primary (src-cases).
+  fireEvent.click(within(screen.getByRole('region', { name: 'Data Tools' })).getByRole('button', { name: 'Save Dataset' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Save Dataset' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Update dataset' }));
+  await waitFor(() => {
+    expect(axios.post).toHaveBeenCalledWith(
+      expect.stringMatching(/saved-datasets$/),
+      expect.objectContaining({
+        workspace_id: 'ws-court-2',
+        source_id: 'src-cases',
+        dataset_id: 'saved-court',
+        expected_revision: 1,
+      }),
+      expect.any(Object)
+    );
+  });
+});

@@ -82,6 +82,7 @@ def capture_model(conn, workspace):
     workspace_id = workspace['workspace_id']
     return {
         'primary_source_id': workspace['primary_source_id'],
+        'workspace_kind': workspace.get('workspace_kind', 'general'),
         'memberships': [
             {key: member[key] for key in ('source_id', 'alias', 'role', 'position', 'added_at')}
             for member in workspace['sources']
@@ -162,10 +163,11 @@ def restore_workspace(conn, name, definition, timestamp):
     """Copy saved model configuration, retaining original source identities."""
     workspace_id = f'ws_{uuid4().hex}'
     primary_id = definition['primary_source_id']
+    workspace_kind = definition.get('workspace_kind', 'general')
     conn.execute('''
-        INSERT INTO data_workspaces (workspace_id, name, version, primary_source_id, created_at, updated_at)
-        VALUES (?, ?, 1, ?, ?, ?)
-    ''', (workspace_id, name, primary_id, timestamp, timestamp))
+        INSERT INTO data_workspaces (workspace_id, name, version, primary_source_id, created_at, updated_at, workspace_kind)
+        VALUES (?, ?, 1, ?, ?, ?, ?)
+    ''', (workspace_id, name, primary_id, timestamp, timestamp, workspace_kind))
     conn.execute('INSERT INTO dataset_activation_workspaces VALUES (?, ?)', (
         workspace_id, json.dumps(definition['dependencies']) if 'dependencies' in definition else None,
     ))

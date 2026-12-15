@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "authorized_work": {
-    "name": "Handle malformed picker choice evidence",
-    "scope": "Gemini repairs validation for malformed choice responses within the authorized PostgreSQL picker and focused test files."
+    "name": "Multi-table PostgreSQL Power Query",
+    "scope": "Gemini owns the complete feature in the user-designated desktop chat, including PostgreSQL table preview, model-preserving apply and persistence, Devstream editor integration, contracts, and verification."
   },
   "saved_postgres_model_deletion_checkpoint": {
     "lifecycle_state": "AWAITING USER ACCEPTANCE",
@@ -175,9 +175,9 @@
   },
   "user_implementation_authorization": {
     "approved_by": "User",
-    "approved_at": "2026-12-09",
-    "evidence": "Desktop chat authorized Phase 16 backend work. After the independent backend review and a summary of the two-file frontend scope, the user instructed Codex to continue with the Gemini picker handoff.",
-    "instruction": "Implement primary-table inference and verify the backend. Continue with the bounded PostgreSQL picker integration through the user-designated Gemini desktop conversation.",
+    "approved_at": "2026-12-12",
+    "evidence": "The user directed Gemini to get multi-table PostgreSQL Power Query working and explicitly authorized Gemini to change the backend and frontend.",
+    "instruction": "Gemini implements and verifies the complete multi-table PostgreSQL Power Query feature in the designated desktop chat.",
     "codex_frontend_implementation_authorized": false
   },
   "saved_postgres_model_deletion_authorization": {
@@ -658,7 +658,7 @@
     "scope": "Codex may redesign the AI Chat window hierarchy, header, conversation, composer, results panel and responsive styling while retaining implemented BI and dashboard behavior.",
     "codex_frontend_implementation_authorized": true
   },
-  "diff_baseline": "cfb9067b671e1135bef7b4451119c7a1e33d6532",
+  "diff_baseline": "72e8b0060da704d4edeeacb953c301c6111f2e99",
   "authority_kind": "user_implementation",
   "ai_chat_improvement_authorization": {
     "approved_by": "User",
@@ -831,6 +831,29 @@
     "acceptance": "Accepted by the user in chat on 2026-11-22."
   },
   "allowed_paths": [
+    "backend/db/backend_db.py",
+    "backend/routes/datahub_routes.py",
+    "backend/routes/data_workspaces.py",
+    "backend/repositories/saved_dataset_repository.py",
+    "backend/repositories/source_workspace_repository.py",
+    "backend/repositories/source_relationship_repository.py",
+    "backend/services/saved_datasets.py",
+    "backend/services/*refin*.py",
+    "backend/services/*preparation*.py",
+    "frontend/frontend/src/App.jsx",
+    "frontend/frontend/src/App.test.jsx",
+    "frontend/frontend/src/components/data_management/**",
+    "frontend/frontend/src/components/layout/WorkingDataHome*",
+    "frontend/frontend/src/features/data-tools/**",
+    "tests/test_saved_datasets.py",
+    "tests/test_postgres_power_query*.py",
+    "project_docs/active/saved_datasets/README.md",
+    "project_docs/active/postgres_multi_table_power_query.md",
+    "project_docs/active/future/postgres_multi_table_power_query.md",
+    "project_docs/active/future/gemini_postgres_power_query_verification.md",
+    "project_docs/active/future/next_work_options.md",
+    "project_docs/active/reviews/postgres_multi_table_power_query_baseline.md",
+    "project_docs/archive/phase16_postgres_primary_table_picker_repair_awaiting_browser.md",
     "backend/services/primary_table_inference.py",
     "backend/services/postgres_workspace.py",
     "backend/services/semantic_grain.py",

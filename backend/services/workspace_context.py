@@ -24,6 +24,7 @@ from backend.repositories.source_workspace_repository import (
     get_source,
     get_source_private_locator,
     get_workspace,
+    register_derived_source,
     register_source_with_workspace,
     register_source_in_workspace,
     register_sources_with_workspace,
@@ -273,6 +274,55 @@ def register_managed_postgres_workspace(*, name: str, snapshots: list[Dict[str, 
         cleanup.pop_all()
     return {"source": sources[0], "sources": sources, "workspace": workspace,
             "analysis_context": build_analysis_context(workspace, [workspace["primary_source_id"]])}
+
+
+def register_managed_derived_source(
+    *,
+    file_bytes: bytes,
+    filename: str,
+    dataframe: pd.DataFrame,
+    semantic_model: Dict[str, Any],
+    governance_policy: Dict[str, Any],
+    governance_readiness: Dict[str, Any],
+    preview: list[Dict[str, Any]],
+    source_kind: str = "upload",
+    name: Optional[str] = None,
+    schema_version: int = 1,
+    postgres_foreign_keys: Optional[list[Dict[str, Any]]] = None,
+    on_transaction,
+) -> Any:
+    """Persist derived snapshot bytes and commit a caller-supplied workspace transaction atomically."""
+    timestamp = _utc_now()
+    managed_path, source_record = _managed_source(
+        filename=filename,
+        file_bytes=file_bytes,
+        dataframe=dataframe,
+        semantic_model=semantic_model,
+        governance_policy=governance_policy,
+        governance_readiness=governance_readiness,
+        preview=preview,
+        timestamp=timestamp,
+        source_kind=source_kind,
+        schema_version=schema_version,
+        name=name,
+    )
+    if postgres_foreign_keys:
+        source_record["private_locator"]["postgres_foreign_keys"] = postgres_foreign_keys
+
+    created_file = False
+    try:
+        with managed_path.open("xb") as managed_file:
+            created_file = True
+            managed_file.write(file_bytes)
+        return register_derived_source(source=source_record, on_transaction=on_transaction)
+    except SourceWorkspaceRepositoryError as exc:
+        if created_file:
+            managed_path.unlink(missing_ok=True)
+        raise WorkspaceContextError(exc.code, str(exc)) from exc
+    except Exception:
+        if created_file:
+            managed_path.unlink(missing_ok=True)
+        raise
 
 
 def register_managed_upload(

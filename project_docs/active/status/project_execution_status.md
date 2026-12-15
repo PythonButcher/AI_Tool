@@ -1,26 +1,26 @@
 # Project Execution Status
 
-## Current Gate: Handle malformed picker choice evidence
+## Current Gate: Multi-table PostgreSQL Power Query
 
-- **Current Gate**: Handle malformed picker choice evidence
-- **Roadmap Phase**: Phase 16
+- **Current Gate**: Multi-table PostgreSQL Power Query
+- **Roadmap Phase**: Phase 17
 - **Phase State**: `IN PROGRESS`
-- **What This State Means**: Codex reproduced a render error for malformed candidate evidence. Gemini owns the bounded repair in the user-designated desktop conversation.
-- **Current Milestone**: Step 1: Handle malformed picker choice evidence
+- **What This State Means**: Gemini has user authorization for the complete backend and frontend feature in the designated desktop chat.
+- **Current Milestone**: Step 1: Deliver and verify multi-table PostgreSQL Power Query
 - **Automatic Continuation**: `WAIT_FOR_USER`
-- **Current Owner**: Gemini
-- **Backend Readiness**: `backend_contract_ready`
-- **Frontend Readiness**: `frontend_repair_only`
-- **Required Action**: The user starts the Gemini desktop repair handoff and returns its changed files, focused tests, and build evidence to Codex.
+- **Current Owner**: User
+- **Backend Readiness**: `implementation_required`
+- **Frontend Readiness**: `blocked_contract_and_api_first`
+- **Required Action**: The user opens the full-stack assignment in Gemini. Gemini implements preview, apply, persistence, and React and returns the working feature to Codex for review.
 - **Active Gate**: `project_docs/active/active_gate/README.md`
 - **Authorization Record**: `project_docs/active/status/phase_authorization.json`
-- **Roadmap**: `project_docs/active/primary_table_inference.md`
-- **Active Handoff**: `project_docs/active/ai_hand_off/postgres_primary_table_picker.md`
-- **Latest Verification**: Codex reproduced a render failure with a string in `grain_evidence.measure_fields`. The verified backend contract remains ready for integration.
+- **Roadmap**: `project_docs/active/postgres_multi_table_power_query.md`
+- **Active Handoff**: None. The full-stack Gemini assignment is the roadmap linked above.
+- **Latest Verification**: The [disposable PostgreSQL baseline](../reviews/postgres_multi_table_power_query_baseline.md) reproduces the multi-table Refine restriction and establishes SQL reference totals for the court model.
 
 ## PostgreSQL Relationship Engine
 
-The backend primary-table recommendation and relationship execution work is **complete**. All 89 recommendation tests and 51 focused regressions passed on disposable PostgreSQL 17. The court fixture verified that `cases` can be the model primary while payment analyses use payment rows and match direct SQL totals. The picker has a separate acceptance gate.
+The backend primary-table recommendation and relationship execution work is **complete**. All 89 recommendation tests and 51 focused regressions passed on disposable PostgreSQL 17. The court fixture verified that `cases` can be the model primary while payment analyses use payment rows and match direct SQL totals. The picker repair passed 14 focused frontend tests and the production build. Its [browser acceptance](../../archive/phase16_postgres_primary_table_picker_repair_awaiting_browser.md) remains with the user.
 
 ## Pending Saved PostgreSQL Model Deletion Acceptance
 

@@ -245,16 +245,24 @@ def _ensure_schema(conn):
     conn.execute('''
         CREATE TABLE IF NOT EXISTS saved_dataset_derivations (
             source_id TEXT PRIMARY KEY REFERENCES datahub_datasets(id) ON DELETE CASCADE,
-            lineage_json TEXT NOT NULL
+            lineage_json TEXT NOT NULL,
+            recipe_json TEXT
         )
     ''')
+    derivation_columns = {row[1] for row in conn.execute('PRAGMA table_info(saved_dataset_derivations)')}
+    if 'recipe_json' not in derivation_columns:
+        conn.execute('ALTER TABLE saved_dataset_derivations ADD COLUMN recipe_json TEXT')
     conn.execute('''
         CREATE TABLE IF NOT EXISTS workspace_refine_operations (
             request_id TEXT PRIMARY KEY,
             request_hash TEXT NOT NULL,
-            workspace_id TEXT NOT NULL REFERENCES data_workspaces(workspace_id) ON DELETE CASCADE
+            workspace_id TEXT NOT NULL REFERENCES data_workspaces(workspace_id) ON DELETE CASCADE,
+            metadata_json TEXT
         )
     ''')
+    refine_op_columns = {row[1] for row in conn.execute('PRAGMA table_info(workspace_refine_operations)')}
+    if 'metadata_json' not in refine_op_columns:
+        conn.execute('ALTER TABLE workspace_refine_operations ADD COLUMN metadata_json TEXT')
     conn.execute('''
         CREATE TABLE IF NOT EXISTS semantic_model_revisions (
             dataset_id TEXT NOT NULL,

@@ -214,6 +214,27 @@ def register_sources_with_workspace(
         conn.close()
 
 
+def register_derived_source(
+    *,
+    source: Dict[str, Any],
+    on_transaction,
+) -> Any:
+    """Insert a derived catalog source and commit caller-owned workspace state atomically."""
+    conn = get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        _insert_source(conn, source)
+        registered_source = get_source(source["source_id"], connection=conn)
+        result = on_transaction(conn, registered_source)
+        conn.commit()
+        return result
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def list_sql_workspaces() -> list[Dict[str, Any]]:
     """Find saved PostgreSQL models even if preparation has replaced their primary source."""
     conn = get_db_connection()
@@ -224,7 +245,8 @@ def list_sql_workspaces() -> list[Dict[str, Any]]:
                    COUNT(m.source_id) AS source_count
             FROM data_workspaces w
             JOIN workspace_sources m ON m.workspace_id = w.workspace_id
-            WHERE w.workspace_kind = 'postgres' AND w.postgres_model_deleted = 0
+            LEFT JOIN dataset_activation_workspaces a ON a.workspace_id = w.workspace_id
+            WHERE w.workspace_kind = 'postgres' AND w.postgres_model_deleted = 0 AND a.workspace_id IS NULL
             GROUP BY w.workspace_id
             ORDER BY w.updated_at DESC, w.workspace_id
             """
@@ -241,6 +263,10 @@ def delete_saved_postgres_model(workspace_id: str) -> bool:
             """
             UPDATE data_workspaces SET postgres_model_deleted = 1
             WHERE workspace_id = ? AND workspace_kind = 'postgres'
+              AND NOT EXISTS (
+                  SELECT 1 FROM dataset_activation_workspaces a
+                  WHERE a.workspace_id = data_workspaces.workspace_id
+              )
             """,
             (workspace_id,),
         ).rowcount)
@@ -722,8 +748,14 @@ def get_workspace(workspace_id: str, *, connection=None, saved_postgres_only: bo
         ).fetchone()
         if row is None:
             return None
-        if saved_postgres_only and (row['workspace_kind'] != 'postgres' or row['postgres_model_deleted']):
-            return None
+        if saved_postgres_only:
+            if row['workspace_kind'] != 'postgres' or row['postgres_model_deleted']:
+                return None
+            if conn.execute(
+                "SELECT 1 FROM dataset_activation_workspaces WHERE workspace_id = ?",
+                (workspace_id,),
+            ).fetchone() is not None:
+                return None
         memberships = conn.execute(
             """
             SELECT * FROM workspace_sources
