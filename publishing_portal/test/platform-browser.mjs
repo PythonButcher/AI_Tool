@@ -5,7 +5,7 @@ import { chromium } from 'playwright-core';
 
 const input = [];
 for await (const chunk of process.stdin) input.push(chunk);
-const { hub, portal, slipstream, passwords, report_files: reportFiles } = JSON.parse(Buffer.concat(input).toString());
+const { hub, portal, slipstream, context_ledger: contextLedger, passwords, report_files: reportFiles } = JSON.parse(Buffer.concat(input).toString());
 const browser = await chromium.launch({ channel: 'chrome' });
 const session = '/api/publishing/v1/test-session';
 const account = { dev: /dev.*Publisher/, user: /user.*Reader/ };
@@ -36,6 +36,13 @@ try {
   const dev = await fresh(), reader = await fresh(), guest = await fresh();
   await signIn(dev, 'dev');
   await signIn(reader, 'user');
+  for (const page of [dev, reader]) {
+    await page.getByRole('link', { name: 'Open local Context Ledger' }).click();
+    assert.equal(new URL(page.url()).origin, contextLedger);
+    await page.getByRole('heading', { name: 'Your workspaces' }).waitFor();
+    await page.getByText('Business Knowledge', { exact: true }).waitFor();
+    await page.goBack();
+  }
   await dev.getByRole('link', { name: 'Open Devstream' }).click();
   await summary(dev, account.dev).waitFor();
   await dev.getByRole('button', { name: 'Data Hub', exact: true }).click();

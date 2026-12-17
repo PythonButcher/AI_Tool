@@ -74,11 +74,12 @@ def seed(workspace: Path) -> None:
 
 
 def serve(workspace: Path, slipstream: Path, ports: list[int], hub_only: bool) -> None:
-    from backend.datastream_local import launch
+    from backend.datastream_local import DEFAULT_CONTEXT_LEDGER, DEFAULT_PORTS, launch
 
     signal.signal(signal.SIGBREAK, signal.default_int_handler)
-    names = ("hub_port", "portal_port", "publishing_port", "devstream_port", "slipstream_port")
-    options = SimpleNamespace(**dict(zip(names, ports)), slipstream=slipstream, skip_slipstream=False, hub_only=hub_only)
+    names = (f"{name}_port" for name in DEFAULT_PORTS)
+    options = SimpleNamespace(**dict(zip(names, ports, strict=True)), slipstream=slipstream, skip_slipstream=False,
+                              context_ledger=DEFAULT_CONTEXT_LEDGER, hub_only=hub_only)
     cli = [sys.executable, "-m", "backend.publishing_portal", "--settings", str(workspace / "test-accounts.json")]
     try:
         launch(options, workspace, cli, workspace=workspace, require_companions=not hub_only)
@@ -87,6 +88,8 @@ def serve(workspace: Path, slipstream: Path, ports: list[int], hub_only: bool) -
 
 
 def exercise(slipstream: Path, hub_only: bool) -> None:
+    from backend.datastream_local import DEFAULT_PORTS
+
     if not hub_only and not (slipstream / "slipstream-app/vite.config.js").is_file():
         raise SystemExit("Pass --slipstream with the connected Slipstream checkout.")
     with TemporaryDirectory(prefix="datastream-platform-") as directory:
@@ -104,7 +107,7 @@ def exercise(slipstream: Path, hub_only: bool) -> None:
         passwords = dict(line.split(": ", 1) for line in provisioned.stdout.splitlines())
 
         with ExitStack() as reservations:
-            sockets = [reservations.enter_context(socket.socket()) for _ in range(5)]
+            sockets = [reservations.enter_context(socket.socket()) for _ in DEFAULT_PORTS]
             for reserved in sockets:
                 reserved.bind(("127.0.0.1", 0))
             ports = [reserved.getsockname()[1] for reserved in sockets]
@@ -115,7 +118,8 @@ def exercise(slipstream: Path, hub_only: bool) -> None:
                 ready = stack.stdout.readline()
                 if not ready.startswith("Open "):
                     raise RuntimeError(f"The disposable Datastream stack did not start. {ready.strip()}")
-                urls = {"hub": ports[0], "portal": ports[1], "slipstream": ports[4]}
+                launched_ports = dict(zip(DEFAULT_PORTS, ports, strict=True))
+                urls = {name: launched_ports[name] for name in ("hub", "portal", "slipstream", "context_ledger")}
                 config = {name: f"http://localhost:{port}" for name, port in urls.items()}
                 if hub_only:
                     for port in ports[1:]:

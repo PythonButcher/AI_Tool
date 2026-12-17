@@ -24,6 +24,9 @@ def stack(tmp_path, monkeypatch):
         "slipstream/slipstream-app/vite.config.js",
         "slipstream/slipstream-app/node_modules/vite/bin/vite.js",
         "slipstream/backend/.venv/Scripts/python.exe",
+        "Context Ledger/backend/context_ledger/fixture_server.py",
+        "Context Ledger/backend/.venv/Scripts/python.exe",
+        "Context Ledger/frontend/node_modules/vite/bin/vite.js",
     ):
         path = tmp_path / file
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -37,6 +40,7 @@ def stack(tmp_path, monkeypatch):
     monkeypatch.setattr(local.subprocess, "Popen", start)
     monkeypatch.setattr(local, "stop", stop)
     options = Namespace(slipstream=tmp_path / "slipstream", skip_slipstream=False,
+                        context_ledger=tmp_path / "Context Ledger",
                         **{f"{name}_port": port for name, port in local.DEFAULT_PORTS.items()})
     return options, tmp_path, start, stop
 
@@ -46,6 +50,9 @@ def test_hub_opens_once_after_all_services_are_ready(stack, monkeypatch, reuse_b
     options, data, start, stop = stack
     ready_urls = set()
     slipstream_home = f"http://localhost:{options.slipstream_port}/"
+    ledger = f"http://127.0.0.1:{options.context_ledger_port}"
+    ledger_api = f"http://127.0.0.1:{options.context_ledger_api_port}"
+    ledger_workspaces = "/api/app/workspaces"
     slipstream_checks = 0
     health_checks = 0
 
@@ -64,11 +71,14 @@ def test_hub_opens_once_after_all_services_are_ready(stack, monkeypatch, reuse_b
         ready_urls.add(url)
         if url.endswith(local.SESSION):
             return 401, '{"code":"authentication_required"}'
+        if url.endswith(ledger_workspaces):
+            return 401, '{"error":{"code":"authentication_required"}}'
         return 200, ""
 
     def open_hub(url):
         assert url == f"http://localhost:{options.hub_port}"
-        assert {slipstream_home, local.SLIPSTREAM_HEALTH, url + "/",
+        assert {slipstream_home, local.SLIPSTREAM_HEALTH, url + "/", ledger + "/",
+                ledger + ledger_workspaces, ledger_api + ledger_workspaces,
                 f"http://localhost:{options.portal_port}/",
                 f"http://127.0.0.1:{options.publishing_port}{local.SESSION}",
                 f"http://127.0.0.1:{options.devstream_port}/"} <= ready_urls
@@ -81,21 +91,28 @@ def test_hub_opens_once_after_all_services_are_ready(stack, monkeypatch, reuse_b
                  on_ready=browser, wait_for_stop=lambda _: browser.called)
 
     browser.assert_called_once()
-    assert start.call_count == (5 if reuse_backend else 6)
+    assert start.call_count == (7 if reuse_backend else 8)
     assert stop.call_count == start.call_count
     assert all(call.kwargs["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
                for call in start.call_args_list)
+    hub, *_, api, frontend = start.call_args_list
+    assert hub.kwargs["env"]["REACT_APP_DATASTREAM_CONTEXT_LEDGER_PORT"] == str(options.context_ledger_port)
+    assert "context_ledger.fixture_server:app" in api.args[0]
+    assert api.kwargs["env"]["CONTEXT_LEDGER_DATABASE_URL"] == ""
+    assert api.kwargs["cwd"] == options.context_ledger
+    assert frontend.kwargs["cwd"] == options.context_ledger / "frontend"
+    assert frontend.kwargs["env"]["CONTEXT_LEDGER_API_PROXY_TARGET"] == ledger_api
 
 
 def test_companion_failure_cleans_up_and_keeps_the_hub_closed(stack, monkeypatch):
     options, data, start, stop = stack
     monkeypatch.setattr(local, "request_status", lambda _: (0, ""))
-    processes = [Mock(poll=Mock(return_value=None)) for _ in range(6)]
-    processes[1].poll.return_value = 1
+    processes = [Mock(poll=Mock(return_value=None)) for _ in range(8)]
+    processes[-2].poll.return_value = 1
     start.side_effect = processes
     browser = Mock()
 
-    with pytest.raises(RuntimeError, match="publishing stopped"):
+    with pytest.raises(RuntimeError, match="context-ledger-api stopped"):
         local.launch(options, data, ["python"], require_companions=True, on_ready=browser)
 
     browser.assert_not_called()
@@ -110,6 +127,30 @@ def test_required_slipstream_checkout_is_checked_before_start(stack):
         local.launch(options, data, ["python"], require_companions=True)
 
     start.assert_not_called()
+
+
+def test_required_context_ledger_checkout_is_checked_before_start(stack):
+    options, data, start, _ = stack
+    options.context_ledger = data / "missing checkout"
+
+    with pytest.raises(RuntimeError, match="Context Ledger was not found"):
+        local.launch(options, data, ["python"], require_companions=True)
+
+    start.assert_not_called()
+
+
+def test_hub_only_omits_context_ledger_services_and_link(stack, monkeypatch):
+    options, data, start, _ = stack
+    options.hub_only = True
+    monkeypatch.setattr(local, "request_status", lambda url: (
+        (401, '{"code":"authentication_required"}') if url.endswith(local.SESSION) else (200, "")
+    ))
+    ready = Mock()
+    local.launch(options, data, ["python"], on_ready=ready, wait_for_stop=lambda _: ready.called)
+
+    ready.assert_called_once()
+    start.assert_called_once()
+    assert start.call_args.kwargs["env"]["REACT_APP_DATASTREAM_CONTEXT_LEDGER_PORT"] == ""
 
 
 def test_first_launch_prepares_working_accounts_and_repeat_launch_preserves_them(tmp_path):
@@ -135,8 +176,12 @@ def test_first_launch_prepares_working_accounts_and_repeat_launch_preserves_them
 def test_bootstrap_installs_missing_dependencies_in_their_checkouts(tmp_path, monkeypatch):
     root = tmp_path / "datastream"
     slipstream = tmp_path / "slipstream"
+    context_ledger = tmp_path / "Context Ledger"
     (slipstream / "slipstream-app").mkdir(parents=True)
     (slipstream / "slipstream-app/vite.config.js").touch()
+    ledger_entry = context_ledger / "backend/context_ledger/fixture_server.py"
+    ledger_entry.parent.mkdir(parents=True)
+    ledger_entry.touch()
     python = tmp_path / "python.exe"
     environment = root / ".venv/Scripts/python.exe"
     slip_python = slipstream / "backend/.venv/Scripts/python.exe"
@@ -149,11 +194,13 @@ def test_bootstrap_installs_missing_dependencies_in_their_checkouts(tmp_path, mo
 
     run = Mock(side_effect=setup)
     monkeypatch.setattr(desktop.subprocess, "run", run)
-    assert desktop.prepare_dependencies(python, slipstream, StringIO()) == environment
+    assert desktop.prepare_dependencies(python, slipstream, context_ledger, StringIO()) == environment
     commands = [(call.args[0], call.kwargs["cwd"]) for call in run.call_args_list]
     assert ([str(python), "-m", "venv", str(root / ".venv")], root) in commands
     assert ([str(environment), "-m", "pip", "install", "-r", "requirements.txt"], root) in commands
     assert ([str(slip_python), "-m", "pip", "install", "-r", "requirements-lock.txt"], slipstream / "backend") in commands
+    assert (["uv", "sync", "--project", "backend", "--locked"], context_ledger) in commands
+    assert (["pnpm.cmd", "--dir", "frontend", "install", "--frozen-lockfile"], context_ledger) in commands
     assert {cwd for args, cwd in commands if args[0] == "npm.cmd"} == {
         root / "frontend/frontend", root / "publishing_portal", slipstream / "slipstream-app",
     }
@@ -190,7 +237,7 @@ def test_relaunch_waits_for_previous_owner_and_ignores_duplicate_clicks(tmp_path
     session = DesktopSession(tmp_path)
     new_worker_started = Event()
     python = tmp_path / "python.exe"
-    args = (session, tmp_path, python, tmp_path / "slipstream")
+    args = (session, tmp_path, python, tmp_path / "slipstream", tmp_path / "Context Ledger")
     prepare = Mock(return_value=python)
 
     def released_ports(_):
@@ -236,7 +283,7 @@ def test_stop_cancels_pending_replacement(tmp_path, monkeypatch):
     monkeypatch.setattr(desktop, "prepare_dependencies", prepare)
     with ThreadPoolExecutor(max_workers=1) as executor, session.own() as old_wait:
         session.mark_ready()
-        replacement = executor.submit(desktop.refresh_session, session, tmp_path, tmp_path / "python", tmp_path)
+        replacement = executor.submit(desktop.refresh_session, session, tmp_path, tmp_path / "python", tmp_path, tmp_path)
         assert old_wait(3)
         session.stop()
         assert replacement.result(timeout=3) == 0

@@ -109,6 +109,8 @@ function PlatformRoutes({ Workspace }) {
   if (account?.portalUrl) links['publishing-portal'] = { href: account.portalUrl };
   if (account?.session) {
     links.slipstream = { href: `http://${hostname}:${process.env.REACT_APP_DATASTREAM_SLIPSTREAM_PORT || '5173'}/` };
+    const contextLedgerPort = process.env.REACT_APP_DATASTREAM_CONTEXT_LEDGER_PORT;
+    if (contextLedgerPort) links['context-ledger'] = { href: `http://${hostname}:${contextLedgerPort}/` };
   }
 
   return (

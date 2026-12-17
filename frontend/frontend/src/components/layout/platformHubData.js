@@ -68,6 +68,7 @@ export const PLATFORM_APPLICATIONS = [
     description: 'Find governed business context and the evidence behind it.',
     iconKey: 'context-ledger',
     featured: false,
+    localLaunch: { startup: 'Start Datastream locally to open the Context Ledger demo workspace.' },
   },
   {
     id: 'publishing-portal',
@@ -198,7 +199,7 @@ export const CONTEXT_TOPICS = [
     points: [
       'Devstream (available): active studio for tables, semantic models, BI Chat, and local ML.',
       'Slipstream: inspect source documents and export ledger rows for analysis in Devstream. Local launch requires setup.',
-      'Context Ledger (planned): governed Blueprints with source receipts.',
+      'Context Ledger: explore governed Blueprints and source receipts in the local demo workspace.',
       'Publishing Portal: browse private reports with table snapshots released from Devstream or Slipstream, plus approved Excel workbook and RDL uploads served by the Portal.',
     ],
     relatedGuideId: 'first-dataset',
@@ -370,6 +371,7 @@ export const READER_TASK_PRIORITIES = [
 
 export const READER_APP_SPECS = {
   slipstream: ['Source documents', 'Page-level trace', 'Ledger checks'],
+  'context-ledger': ['Governed Blueprints', 'Evidence receipts'],
   'publishing-portal': ['Private reports', 'Excel & RDL files', 'Versioned snapshots'],
 };
 

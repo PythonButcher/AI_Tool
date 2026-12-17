@@ -14,6 +14,7 @@ jest.mock('./features/whiteboard/WhiteBoard', () => () => null);
 jest.mock('./features/data-model/SourceModelCanvas', () => ({ workspaceId }) => workspaceId || null);
 
 const originalFetch = global.fetch;
+const originalLedgerPort = process.env.REACT_APP_DATASTREAM_CONTEXT_LEDGER_PORT;
 const SESSION_URL = '/api/publishing/v1/test-session';
 const signedOutResponse = { ok: false, status: 401, json: async () => ({ code: 'authentication_required' }) };
 
@@ -40,6 +41,8 @@ beforeEach(() => {
 
 afterEach(() => {
   global.fetch = originalFetch;
+  if (originalLedgerPort === undefined) delete process.env.REACT_APP_DATASTREAM_CONTEXT_LEDGER_PORT;
+  else process.env.REACT_APP_DATASTREAM_CONTEXT_LEDGER_PORT = originalLedgerPort;
   jest.restoreAllMocks();
 });
 
@@ -185,6 +188,7 @@ test('the signed-out login page offers a dark-mode-only night snow toggle that p
 });
 
 test('the reader sees only the two permitted apps and a Devstream bookmark returns to the Hub', async () => {
+  delete process.env.REACT_APP_DATASTREAM_CONTEXT_LEDGER_PORT;
   global.fetch.mockResolvedValue(sessionResponse('user'));
   await renderApp('/?app=devstream');
   expect(window.location.search).toBe('');
@@ -201,6 +205,17 @@ test('the reader sees only the two permitted apps and a Devstream bookmark retur
   });
   expect(window.location.search).toBe('');
   expect(screen.queryByRole('banner', { name: 'Devstream' })).not.toBeInTheDocument();
+});
+
+test.each(['dev', 'user'])('offers the configured Context Ledger link to %s', async (actor) => {
+  process.env.REACT_APP_DATASTREAM_CONTEXT_LEDGER_PORT = '15273';
+  global.fetch.mockResolvedValue(sessionResponse(actor));
+  await renderApp('/');
+
+  const ledger = within(screen.getByRole('article', { name: 'Context Ledger' }));
+  expect(ledger.getByText('Local')).toBeVisible();
+  expect(ledger.getByRole('link', { name: 'Open local Context Ledger' }))
+    .toHaveAttribute('href', 'http://localhost:15273/');
 });
 
 test('the reader workspace provides a collapsible tool dock, working notes, follow-up tracker, and tool directory', async () => {

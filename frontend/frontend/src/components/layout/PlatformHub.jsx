@@ -1848,7 +1848,7 @@ export default function PlatformHub({ links = {}, headingRef }) {
   const activeGuide = GUIDANCE_PLAYBOOKS.find(item => item.id === activeGuideId) || GUIDANCE_PLAYBOOKS[0];
   const featuredApp = !reader && PLATFORM_APPLICATIONS.find(item => item.featured);
   const companionApps = PLATFORM_APPLICATIONS.filter(item => reader
-    ? ['slipstream', 'publishing-portal'].includes(item.id)
+    ? ['slipstream', 'publishing-portal'].includes(item.id) || (item.id === 'context-ledger' && links[item.id])
     : !item.featured);
   const devstreamLink = links.devstream;
 

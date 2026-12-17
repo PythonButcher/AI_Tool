@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 import time
 
 from backend.datastream_local import (
-    DEFAULT_PORTS, DEFAULT_SLIPSTREAM, HIDDEN_PROCESS, ROOT, default_data_path,
+    DEFAULT_CONTEXT_LEDGER, DEFAULT_PORTS, DEFAULT_SLIPSTREAM, HIDDEN_PROCESS, ROOT, default_data_path,
     launch, request_status, require_free, signed_out, slipstream_ready,
 )
 
@@ -136,7 +136,7 @@ class DesktopSession:
             self.kernel.CloseHandle(handle)
 
 
-def prepare_dependencies(python: Path, slipstream: Path, output) -> Path:
+def prepare_dependencies(python: Path, slipstream: Path, context_ledger: Path, output) -> Path:
     """Reuse working installations and prepare missing dependencies in their own checkout."""
     def run(args, cwd):
         return subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=output,
@@ -149,6 +149,8 @@ def prepare_dependencies(python: Path, slipstream: Path, output) -> Path:
 
     if not (slipstream / "slipstream-app/vite.config.js").is_file():
         raise RuntimeError(f"Slipstream was not found at {slipstream}.")
+    if not (context_ledger / "backend/context_ledger/fixture_server.py").is_file():
+        raise RuntimeError(f"Context Ledger was not found at {context_ledger}. Pass --context-ledger with the installed checkout.")
     if not shutil.which("node"):
         raise RuntimeError("Datastream could not find Node.js on this computer.")
     if run([str(python), "-c", "import backend.app, backend.datastream_accounts"], ROOT):
@@ -180,6 +182,19 @@ def prepare_dependencies(python: Path, slipstream: Path, output) -> Path:
             if not npm:
                 raise RuntimeError("Datastream could not find npm on this computer.")
             install([npm, "ci", "--no-audit", "--no-fund"], app, f"{app.name} dependencies")
+
+    ledger_python = context_ledger / "backend/.venv/Scripts/python.exe"
+    if not ledger_python.is_file() or run([str(ledger_python), "-c", "import uvicorn, fastapi, psycopg"], context_ledger):
+        uv = shutil.which("uv")
+        if not uv:
+            raise RuntimeError("Install uv to set up the Context Ledger API.")
+        install([uv, "sync", "--project", "backend", "--locked"], context_ledger, "Context Ledger API dependencies")
+    if not (context_ledger / "frontend/node_modules/vite/bin/vite.js").is_file():
+        pnpm = shutil.which("pnpm.cmd")
+        if not pnpm:
+            raise RuntimeError("Install pnpm to set up the Context Ledger frontend.")
+        install([pnpm, "--dir", "frontend", "install", "--frozen-lockfile"], context_ledger,
+                "Context Ledger frontend dependencies")
     return python
 
 
@@ -232,7 +247,7 @@ def wait_for_released_ports(cancelled) -> bool:
     return False
 
 
-def refresh_session(session: DesktopSession, data: Path, python: Path, slipstream: Path) -> int:
+def refresh_session(session: DesktopSession, data: Path, python: Path, slipstream: Path, context_ledger: Path) -> int:
     with ExitStack() as ownership:
         with session.transition() as cancelled:
             if cancelled is None:
@@ -257,11 +272,11 @@ def refresh_session(session: DesktopSession, data: Path, python: Path, slipstrea
             logs = data / "logs"
             logs.mkdir(parents=True, exist_ok=True)
             output = ownership.enter_context((logs / "setup.log").open("w", encoding="utf-8"))
-            python = prepare_dependencies(python, slipstream, output)
+            python = prepare_dependencies(python, slipstream, context_ledger, output)
             if wait_for_stop(0):
                 return 0
             worker = [str(python), "-m", "backend.datastream_desktop", "--worker",
-                      "--data", str(data), "--slipstream", str(slipstream)]
+                      "--data", str(data), "--slipstream", str(slipstream), "--context-ledger", str(context_ledger)]
             process = subprocess.Popen(worker, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=output,
                                        stderr=subprocess.STDOUT, creationflags=HIDDEN_PROCESS)
             # Hold the transition through startup, but retain session ownership until cleanup ends.
@@ -276,6 +291,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path)
     parser.add_argument("--slipstream", type=Path)
+    parser.add_argument("--context-ledger", type=Path)
     parser.add_argument("--stop", action="store_true", help="stop Datastream services started by this launcher")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     options = parser.parse_args()
@@ -289,6 +305,7 @@ def main() -> int:
             raise ValueError("Keep Datastream account settings outside the repository.")
         python = Path(sys.executable).with_name("python.exe")
         options.slipstream = (options.slipstream or DEFAULT_SLIPSTREAM).resolve()
+        options.context_ledger = (options.context_ledger or DEFAULT_CONTEXT_LEDGER).resolve()
         if options.worker:
             with session.listen() as wait_for_stop:
                 if wait_for_stop(0):
@@ -307,7 +324,7 @@ def main() -> int:
                 launch(options, data, cli, require_companions=True, on_ready=ready,
                        wait_for_stop=wait_for_stop)
             return 0
-        return refresh_session(session, data, python, options.slipstream)
+        return refresh_session(session, data, python, options.slipstream, options.context_ledger)
     except Exception as exc:
         message = f"{exc}\n\nService logs: {data / 'logs'}"
         if sys.stderr is not None:

@@ -17,8 +17,12 @@ from urllib.request import ProxyHandler, build_opener
 ROOT = Path(__file__).resolve().parents[1]
 OPENER = build_opener(ProxyHandler({}))
 SESSION = "/api/publishing/v1/test-session"
-DEFAULT_PORTS = {"hub": 3000, "portal": 5174, "publishing": 5175, "devstream": 5000, "slipstream": 5173}
+DEFAULT_PORTS = {
+    "hub": 3000, "portal": 5174, "publishing": 5175, "devstream": 5000, "slipstream": 5173,
+    "context_ledger": 5273, "context_ledger_api": 8273,
+}
 DEFAULT_SLIPSTREAM = Path("D:/Tool/gemini")
+DEFAULT_CONTEXT_LEDGER = ROOT.parent / "Context Ledger"
 SLIPSTREAM_HEALTH = "http://127.0.0.1:8000/api/health"
 HIDDEN_PROCESS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -62,6 +66,16 @@ def slipstream_ready() -> bool:
     try:
         health = json.loads(body)
         return health.get("app") == "Slipstream" and health.get("status") == "ok"
+    except (ValueError, AttributeError):
+        return False
+
+
+def context_ledger_ready(url: str) -> bool:
+    status, body = request_status(url + "/api/app/workspaces")
+    if status != 401:
+        return False
+    try:
+        return json.loads(body).get("error", {}).get("code") == "authentication_required"
     except (ValueError, AttributeError):
         return False
 
@@ -154,6 +168,21 @@ def launch(
         if not reuse_slip_backend:
             run_slip_backend = companion_available(8000, "Slipstream API", dependency=slip_python)
 
+    ledger = options.context_ledger.resolve()
+    ledger_frontend = ledger / "frontend"
+    ledger_vite = ledger_frontend / "node_modules/vite/bin/vite.js"
+    ledger_python = ledger / "backend/.venv/Scripts/python.exe"
+    has_ledger = (ledger / "backend/context_ledger/fixture_server.py").is_file()
+    if not has_ledger and require_companions and not hub_only:
+        raise RuntimeError(f"Context Ledger was not found at {ledger}. Pass --context-ledger with the installed checkout.")
+    run_ledger = (
+        has_ledger
+        and companion_available(options.context_ledger_api_port, "Context Ledger API", dependency=ledger_python)
+        and companion_available(options.context_ledger_port, "Context Ledger", dependency=ledger_vite)
+    )
+    ledger_api = f"http://127.0.0.1:{options.context_ledger_api_port}"
+    ledger_url = f"http://127.0.0.1:{options.context_ledger_port}"
+
     hotload = {
         **os.environ, "BROWSER": "none", "HOST": "127.0.0.1", "PORT": str(options.hub_port), "PYTHONUNBUFFERED": "1",
         "DATASTREAM_PUBLISHING_PORT": str(options.publishing_port),
@@ -165,6 +194,7 @@ def launch(
         "REACT_APP_API_URL": ".",
         "REACT_APP_DATASTREAM_PORTAL_PORT": str(options.portal_port),
         "REACT_APP_DATASTREAM_SLIPSTREAM_PORT": str(options.slipstream_port),
+        "REACT_APP_DATASTREAM_CONTEXT_LEDGER_PORT": str(options.context_ledger_port) if run_ledger else "",
         "VITE_DATASTREAM_HUB_PORT": str(options.hub_port),
         "VITE_DATASTREAM_PORTAL_PORT": str(options.portal_port),
     }
@@ -174,10 +204,10 @@ def launch(
     with ExitStack() as resources:
         processes = []
 
-        def start(name: str, args: list[str], cwd: Path) -> None:
+        def start(name: str, args: list[str], cwd: Path, *, env: dict[str, str] = hotload) -> None:
             record = resources.enter_context((logs / f"{name}.log").open("w", encoding="utf-8"))
             try:
-                process = subprocess.Popen(args, cwd=cwd, env=hotload, stdin=subprocess.DEVNULL,
+                process = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                            stdout=record, stderr=subprocess.STDOUT, creationflags=HIDDEN_PROCESS)
             except OSError:
                 if name == "hub" or require_companions:
@@ -200,6 +230,15 @@ def launch(
             start("slipstream-api", [str(slip_python), "scripts/start_backend.py"], slip / "backend")
         if run_slipstream:
             start("slipstream", [node, str(slip_vite), "--port", str(options.slipstream_port)], slip / "slipstream-app")
+        if run_ledger:
+            # The shared local demo uses the fixture's in-memory workspace.
+            start("context-ledger-api", [str(ledger_python), "-m", "uvicorn", "context_ledger.fixture_server:app",
+                                         "--app-dir", "backend", "--host", "127.0.0.1",
+                                         "--port", str(options.context_ledger_api_port)], ledger,
+                  env=hotload | {"CONTEXT_LEDGER_DATABASE_URL": "", "CONTEXT_LEDGER_FIXTURE_SCENARIO": "ready"})
+            start("context-ledger", [node, str(ledger_vite), "--host", "127.0.0.1",
+                                     "--port", str(options.context_ledger_port), "--strictPort"], ledger_frontend,
+                  env=hotload | {"CONTEXT_LEDGER_API_PROXY_TARGET": ledger_api})
 
         deadline = time.monotonic() + 180
         def app_ready(url: str) -> bool:
@@ -212,6 +251,8 @@ def launch(
             "portal": lambda: app_ready(portal),
             "slipstream-api": slipstream_ready,
             "slipstream": lambda: app_ready(f"http://localhost:{options.slipstream_port}"),
+            "context-ledger-api": lambda: context_ledger_ready(ledger_api),
+            "context-ledger": lambda: request_status(ledger_url + "/")[0] == 200 and context_ledger_ready(ledger_url),
         }
         pending = {name: probes[name] for name, _ in processes}
         if reuse_slip_backend:
@@ -279,11 +320,12 @@ def main() -> None:
     parser.add_argument("--data", type=Path, default=default_data_path())
     parser.add_argument("--skip-slipstream", action="store_true")
     parser.add_argument("--slipstream", type=Path, default=DEFAULT_SLIPSTREAM)
+    parser.add_argument("--context-ledger", type=Path, default=DEFAULT_CONTEXT_LEDGER)
     for name, port in DEFAULT_PORTS.items():
-        parser.add_argument(f"--{name}-port", type=port_number, default=port)
+        parser.add_argument(f"--{name.replace('_', '-')}-port", type=port_number, default=port)
     options = parser.parse_args()
     try:
-        if len({options.hub_port, options.portal_port, options.publishing_port, options.devstream_port, options.slipstream_port}) != 5:
+        if len({getattr(options, f"{name}_port") for name in DEFAULT_PORTS}) != len(DEFAULT_PORTS):
             raise ValueError("Use a different port for each Datastream service.")
         data = private_path(options.data)
         settings = data / "test-accounts.json"
