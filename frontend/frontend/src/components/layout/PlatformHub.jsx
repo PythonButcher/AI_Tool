@@ -15,6 +15,7 @@ import {
   FaCompass,
   FaCubes,
   FaExternalLinkSquareAlt,
+  FaInfoCircle,
   FaLayerGroup,
   FaLightbulb,
   FaLock,
@@ -1787,7 +1788,293 @@ function ReaderWorkspace({ session, companionApps, links, hubId, headingRef }) {
   );
 }
 
-export default function PlatformHub({ links = {}, headingRef }) {
+const COMPANION_FILTER_THRESHOLD = 6;
+
+const APP_TONES = {
+  slipstream: 'teal',
+  'context-ledger': 'cobalt',
+  'publishing-portal': 'emerald',
+};
+
+const FALLBACK_TONES = ['teal', 'cobalt', 'emerald', 'amber'];
+
+const GUIDE_ICONS = {
+  'first-dataset': FaRegFileAlt,
+  'model-analytics': FaChartBar,
+  'ai-chat-bi': FaLightbulb,
+  'ml-experiment': FaBrain,
+};
+
+function GuideSteps({ guide }) {
+  return (
+    <ol className="platform-hub__steps">
+      {guide.steps.map(step => (
+        <li key={step.number} className="platform-hub__step">
+          <span className="platform-hub__step-num" aria-hidden="true">{step.number}</span>
+          <h4>{step.title}</h4>
+          <p>{step.detail}</p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function PlatformApplicationsSection({ featuredApp, companionApps, links, hubId }) {
+  const [appQuery, setAppQuery] = useState('');
+  const [openHintId, setOpenHintId] = useState(null);
+  const [dismissedHintId, setDismissedHintId] = useState(null);
+  const searchInputId = useId();
+  const sectionRef = useRef(null);
+
+  const devstreamLink = links.devstream;
+  const showFilter = companionApps.length > COMPANION_FILTER_THRESHOLD;
+  const normalizedQuery = showFilter ? appQuery.trim().toLowerCase() : '';
+
+  const visibleCompanions = useMemo(() => {
+    if (!normalizedQuery) return companionApps;
+    return companionApps.filter(app => (
+      app.name.toLowerCase().includes(normalizedQuery)
+      || (app.eyebrow && app.eyebrow.toLowerCase().includes(normalizedQuery))
+      || (app.description && app.description.toLowerCase().includes(normalizedQuery))
+    ));
+  }, [companionApps, normalizedQuery]);
+
+  useEffect(() => {
+    if (!openHintId) return undefined;
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setOpenHintId(null);
+        setDismissedHintId(openHintId);
+      }
+    };
+
+    const handlePointerDown = (event) => {
+      const openHintEl = sectionRef.current?.querySelector(`[data-hint-app="${openHintId}"]`);
+      if (openHintEl && !openHintEl.contains(event.target)) {
+        setOpenHintId(null);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
+    };
+  }, [openHintId]);
+
+  useEffect(() => {
+    if (openHintId && !visibleCompanions.some(app => app.id === openHintId)) {
+      setOpenHintId(null);
+    }
+  }, [openHintId, visibleCompanions]);
+
+  return (
+    <section
+      ref={sectionRef}
+      className="platform-hub__apps-section platform-hub__dock"
+      aria-label="Platform applications"
+    >
+      {featuredApp && (() => {
+        const Icon = APP_ICONS[featuredApp.iconKey] || FaChartBar;
+        const isAvailable = Boolean(devstreamLink);
+        return (
+          <article
+            key={featuredApp.id}
+            aria-labelledby={`platform-app-${featuredApp.id}`}
+            className="platform-hub__studio"
+            data-featured=""
+            data-available={isAvailable ? '' : undefined}
+          >
+            <div className="platform-hub__studio-top">
+              <div className="platform-hub__studio-lead">
+                <span className="platform-hub__studio-icon">
+                  <Icon aria-hidden="true" />
+                </span>
+
+                <div className="platform-hub__studio-copy">
+                  <div className="platform-hub__studio-title-line">
+                    <h2 id={`platform-app-${featuredApp.id}`}>{featuredApp.name}</h2>
+                    {featuredApp.eyebrow && (
+                      <span className="platform-hub__studio-eyebrow">{featuredApp.eyebrow}</span>
+                    )}
+                    <span
+                      className="platform-hub__status"
+                      data-available={isAvailable ? '' : undefined}
+                    >
+                      {isAvailable ? 'Available' : 'Planned'}
+                    </span>
+                  </div>
+                  <p className="platform-hub__studio-desc">{featuredApp.description}</p>
+                </div>
+              </div>
+
+              {devstreamLink && (
+                <div className="platform-hub__studio-action">
+                  <a className="platform-hub__launch" {...devstreamLink}>
+                    <span>Open {featuredApp.name}</span>
+                    <FaArrowRight className="platform-hub__launch-arrow" aria-hidden="true" />
+                  </a>
+                </div>
+              )}
+            </div>
+
+            {Array.isArray(featuredApp.capabilities) && featuredApp.capabilities.length > 0 && (
+              <ul className="platform-hub__studio-caps" aria-label={`${featuredApp.name} capabilities`}>
+                {featuredApp.capabilities.map(capability => (
+                  <li key={capability}>{capability}</li>
+                ))}
+              </ul>
+            )}
+          </article>
+        );
+      })()}
+
+      {showFilter && (
+        <div className="platform-hub__dock-toolbar">
+          <span className="platform-hub__dock-label" aria-live="polite">
+            {normalizedQuery
+              ? `Applications · ${visibleCompanions.length} of ${companionApps.length}`
+              : `Applications · ${companionApps.length}`}
+          </span>
+          <div className="platform-hub__apps-filter">
+            <FaSearch className="platform-hub__apps-filter-icon" aria-hidden="true" />
+            <label htmlFor={searchInputId} className="platform-hub__sr-only">
+              Filter applications
+            </label>
+            <input
+              id={searchInputId}
+              type="search"
+              className="platform-hub__apps-filter-input"
+              value={appQuery}
+              placeholder="Filter apps..."
+              onChange={event => setAppQuery(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Escape' && appQuery) {
+                  event.preventDefault();
+                  setAppQuery('');
+                }
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {visibleCompanions.length > 0 ? (
+        <div className="platform-hub__companions">
+          {visibleCompanions.map((app, index) => {
+            const Icon = APP_ICONS[app.iconKey] || FaLayerGroup;
+            const localLaunch = app.localLaunch && links[app.id];
+            const isLocal = Boolean(localLaunch);
+            const startupId = `${hubId}-${app.id}-startup`;
+            const tone = APP_TONES[app.id] || FALLBACK_TONES[index % FALLBACK_TONES.length];
+            const isHintOpen = openHintId === app.id;
+            const isHintDismissed = dismissedHintId === app.id;
+            return (
+              <article
+                key={app.id}
+                aria-labelledby={`platform-app-${app.id}`}
+                className="platform-hub__companion"
+                data-available={isLocal ? '' : undefined}
+                data-tone={tone}
+                data-hint-open={isHintOpen ? '' : undefined}
+              >
+                <div className="platform-hub__tile-head">
+                  <span className="platform-hub__tile-icon">
+                    <Icon aria-hidden="true" />
+                  </span>
+                  <div className="platform-hub__tile-titles">
+                    <h2 id={`platform-app-${app.id}`}>{app.name}</h2>
+                    {app.eyebrow && (
+                      <span className="platform-hub__tile-eyebrow">{app.eyebrow}</span>
+                    )}
+                  </div>
+                </div>
+
+                <p className="platform-hub__tile-desc">{app.description}</p>
+
+                {isLocal ? (
+                  <div
+                    className="platform-hub__tile-foot"
+                    data-hint-dismissed={isHintDismissed ? '' : undefined}
+                    onMouseLeave={() => {
+                      if (dismissedHintId === app.id) setDismissedHintId(null);
+                    }}
+                    onBlur={event => {
+                      if (!event.currentTarget.contains(event.relatedTarget) && dismissedHintId === app.id) {
+                        setDismissedHintId(null);
+                      }
+                    }}
+                    onKeyDown={event => {
+                      if (event.key === 'Escape') {
+                        setOpenHintId(null);
+                        setDismissedHintId(app.id);
+                      }
+                    }}
+                  >
+                    <span className="platform-hub__status" data-available="">Local</span>
+                    <div
+                      className="platform-hub__tile-hint"
+                      data-hint-app={app.id}
+                      data-open={isHintOpen ? '' : undefined}
+                    >
+                      <button
+                        type="button"
+                        className="platform-hub__tile-hint-label"
+                        aria-expanded={isHintOpen}
+                        aria-controls={startupId}
+                        onClick={() => {
+                          setDismissedHintId(isHintOpen ? app.id : null);
+                          setOpenHintId(isHintOpen ? null : app.id);
+                        }}
+                      >
+                        <FaInfoCircle aria-hidden="true" />
+                        <span className="platform-hub__sr-only">Startup note for {app.name}</span>
+                      </button>
+                      <p id={startupId} className="platform-hub__tile-tip">
+                        {app.localLaunch.startup}
+                      </p>
+                    </div>
+
+                    <a
+                      className="platform-hub__tile-launch"
+                      href={localLaunch.href}
+                      rel="noreferrer"
+                      aria-describedby={startupId}
+                    >
+                      <span>
+                        Open<span className="platform-hub__sr-only"> local {app.name}</span>
+                      </span>
+                      <FaArrowRight className="platform-hub__launch-arrow" aria-hidden="true" />
+                    </a>
+                  </div>
+                ) : (
+                  <div className="platform-hub__tile-foot">
+                    <span className="platform-hub__status">Planned</span>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      ) : showFilter && normalizedQuery ? (
+        <div className="platform-hub__apps-empty">
+          <p>No applications match “{appQuery}”.</p>
+          <button
+            type="button"
+            className="platform-hub__text-btn"
+            onClick={() => setAppQuery('')}
+          >
+            Clear filter
+          </button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+export default function PlatformHub({ links = {}, headingRef, applications = PLATFORM_APPLICATIONS }) {
   const account = useDatastreamAccount();
   const reader = account?.session?.can_publish === false;
   const { isDark, palette, handleToggleTheme, handleSelectPalette } = useHubTheme();
@@ -1845,12 +2132,12 @@ export default function PlatformHub({ links = {}, headingRef }) {
 
   const activeVisual = PLATFORM_VISUALS.find(item => item.id === activeVisualId) || PLATFORM_VISUALS[0];
   const activeTopic = CONTEXT_TOPICS.find(item => item.id === activeTopicId) || CONTEXT_TOPICS[0];
+  const relatedGuide = GUIDANCE_PLAYBOOKS.find(guide => guide.id === activeTopic.relatedGuideId);
   const activeGuide = GUIDANCE_PLAYBOOKS.find(item => item.id === activeGuideId) || GUIDANCE_PLAYBOOKS[0];
-  const featuredApp = !reader && PLATFORM_APPLICATIONS.find(item => item.featured);
-  const companionApps = PLATFORM_APPLICATIONS.filter(item => reader
+  const featuredApp = !reader && applications.find(item => item.featured);
+  const companionApps = applications.filter(item => reader
     ? ['slipstream', 'publishing-portal'].includes(item.id) || (item.id === 'context-ledger' && links[item.id])
     : !item.featured);
-  const devstreamLink = links.devstream;
 
   return (
     <main
@@ -1998,98 +2285,21 @@ export default function PlatformHub({ links = {}, headingRef }) {
         {/* Left Main Stage (~62%): Open Hero, Applications, and Borderless Knowledge Band */}
         <div className="platform-hub__stage">
           <section className="platform-hub__hero" aria-label="Platform introduction">
-            {!reader && <span className="platform-hub__kicker">
-              <span className="platform-hub__kicker-dot" aria-hidden="true" />
-              Unified Analytics &amp; Evidence Environment
-            </span>}
             <h1 id="platform-hub-title" ref={headingRef} tabIndex={-1}>
               Datastream
             </h1>
             <p className="platform-hub__lead">
-              {reader ? 'Open documents in Slipstream or read the reports shared with you in Publishing Portal.'
-                : 'Prepare raw data, build governed models, explore with BI-first AI Chat, and benchmark local ML workflows in Devstream—designed to scale across document evidence and published reporting.'}
+              Analyze data, trace source evidence, and explore published reports.
             </p>
           </section>
 
-          {/* Applications Surface (Open Tonal Planes, Zero Boxy Outlines) */}
-          <section className="platform-hub__apps-section" aria-label="Platform applications">
-            {featuredApp && (() => {
-              const Icon = APP_ICONS[featuredApp.iconKey] || FaChartBar;
-              return (
-                <article
-                  key={featuredApp.id}
-                  aria-labelledby={`platform-app-${featuredApp.id}`}
-                  className="platform-hub__featured"
-                  data-featured=""
-                >
-                  <div className="platform-hub__featured-main">
-                    <div className="platform-hub__app-meta-row">
-                      <span className="platform-hub__app-icon platform-hub__app-icon--accent">
-                        <Icon aria-hidden="true" />
-                      </span>
-                      <span className="platform-hub__eyebrow-label">{featuredApp.eyebrow}</span>
-                      <span className="platform-hub__status" data-available={devstreamLink ? '' : undefined}>
-                        {devstreamLink ? 'Available' : 'Planned'}
-                      </span>
-                    </div>
-
-                    <h2 id={`platform-app-${featuredApp.id}`}>{featuredApp.name}</h2>
-                    <p className="platform-hub__featured-desc">{featuredApp.description}</p>
-
-                    <p className="platform-hub__cap-line" aria-label="Devstream capabilities">
-                      {featuredApp.capabilities.join('  ·  ')}
-                    </p>
-                  </div>
-
-                  {devstreamLink && (
-                    <div className="platform-hub__featured-action">
-                      <a className="platform-hub__launch" {...devstreamLink}>
-                        Open {featuredApp.name} <FaArrowRight aria-hidden="true" />
-                      </a>
-                    </div>
-                  )}
-                </article>
-              );
-            })()}
-
-            <div className="platform-hub__companions">
-              {companionApps.map(app => {
-                const Icon = APP_ICONS[app.iconKey] || FaLayerGroup;
-                const localLaunch = app.localLaunch && links[app.id];
-                return (
-                  <article
-                    key={app.id}
-                    aria-labelledby={`platform-app-${app.id}`}
-                    className="platform-hub__companion"
-                  >
-                    <div className="platform-hub__companion-top">
-                      <span className="platform-hub__app-icon">
-                        <Icon aria-hidden="true" />
-                      </span>
-                      <span className="platform-hub__status" data-available={localLaunch ? '' : undefined}>
-                        {localLaunch ? 'Local' : 'Planned'}
-                      </span>
-                    </div>
-                    <h2 id={`platform-app-${app.id}`}>{app.name}</h2>
-                    <p>{app.description}</p>
-                    {localLaunch && (
-                      <>
-                        <a
-                          className="platform-hub__launch platform-hub__companion-launch"
-                          href={localLaunch.href}
-                          rel="noreferrer"
-                          aria-describedby={`${hubId}-${app.id}-startup`}
-                        >
-                          Open local {app.name} <FaArrowRight aria-hidden="true" />
-                        </a>
-                        <p id={`${hubId}-${app.id}-startup`}>{app.localLaunch.startup}</p>
-                      </>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          </section>
+          {/* Applications Suite */}
+          <PlatformApplicationsSection
+            featuredApp={featuredApp}
+            companionApps={companionApps}
+            links={links}
+            hubId={hubId}
+          />
 
           {/* Open, Borderless Knowledge & Roadmap Band */}
           {!reader && <section className="platform-hub__knowledge" aria-label="Context, guidance, and roadmap">
@@ -2135,7 +2345,7 @@ export default function PlatformHub({ links = {}, headingRef }) {
                 id={`${hubId}-panel-context`}
                 role="tabpanel"
                 aria-labelledby={`${hubId}-tab-context`}
-                className="platform-hub__tab-panel"
+                className="platform-hub__tab-panel platform-hub__topics"
               >
                 <div className="platform-hub__subnav" role="group" aria-label="Platform context topics">
                   {CONTEXT_TOPICS.map(topic => {
@@ -2186,6 +2396,17 @@ export default function PlatformHub({ links = {}, headingRef }) {
                     ))}
                   </ul>
                 </div>
+                {relatedGuide && (
+                  <section className="platform-hub__related-guide">
+                    <div className="platform-hub__guide-header">
+                      <h3>{relatedGuide.title}</h3>
+                      <span className="platform-hub__guide-tip">
+                        <FaBookOpen aria-hidden="true" /> {relatedGuide.duration}
+                      </span>
+                    </div>
+                    <GuideSteps guide={relatedGuide} />
+                  </section>
+                )}
               </div>
             )}
 
@@ -2222,15 +2443,7 @@ export default function PlatformHub({ links = {}, headingRef }) {
                   </p>
                 </div>
 
-                <ol className="platform-hub__steps">
-                  {activeGuide.steps.map(step => (
-                    <li key={step.number} className="platform-hub__step">
-                      <span className="platform-hub__step-num" aria-hidden="true">{step.number}</span>
-                      <h4>{step.title}</h4>
-                      <p>{step.detail}</p>
-                    </li>
-                  ))}
-                </ol>
+                <GuideSteps guide={activeGuide} />
               </div>
             )}
 
@@ -2275,7 +2488,7 @@ export default function PlatformHub({ links = {}, headingRef }) {
         {!reader && <aside className="platform-hub__showcase" aria-label="Platform visual overview">
           <figure className="platform-hub__showcase-figure">
             <div className="platform-hub__showcase-media">
-              <img src={activeVisual.src} alt={activeVisual.alt} />
+              <img src={activeVisual.src} alt={activeVisual.alt} width="1376" height="768" />
               <div className="platform-hub__showcase-scrim" aria-hidden="true" />
               <div className="platform-hub__showcase-overlay">
                 <span className="platform-hub__showcase-index">{activeVisual.index} / 03</span>
@@ -2320,6 +2533,27 @@ export default function PlatformHub({ links = {}, headingRef }) {
               </button>
             </figcaption>
           </figure>
+          <nav className="platform-hub__guide-links" aria-label="Devstream guides">
+            <h2>Devstream guides</h2>
+            {GUIDANCE_PLAYBOOKS.map(guide => {
+              const Icon = GUIDE_ICONS[guide.id] || FaBookOpen;
+              return (
+                <button
+                  key={guide.id}
+                  type="button"
+                  onClick={() => {
+                    openGuide(guide.id);
+                    dockTabRefs.current.guides?.focus();
+                  }}
+                >
+                  <Icon aria-hidden="true" />
+                  <span>{guide.title}</span>
+                  <small>{guide.duration}</small>
+                  <FaArrowRight aria-hidden="true" />
+                </button>
+              );
+            })}
+          </nav>
         </aside>}
       </div>
       )}
