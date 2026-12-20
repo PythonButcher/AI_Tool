@@ -9,6 +9,12 @@ Make the Hub, Devstream, and Publishing Portal easier to deploy, verify, and rec
 - Record the starting revision and worktree status. Use a separate checkout if available, preserve existing edits, and keep the changes for each task independently reviewable. Use `apply_patch` for source and documentation edits. Keep browser-visible source out of this batch and use HTTP checks and builds for verification. The user owns browser acceptance.
 - Work in order where tasks depend on one another. Continue independent work when a task is blocked. Keep services private to the disposable environment, use temporary storage and credentials, and clean up only resources you start. Deployment to a shared or live environment, production credentials, and changes to repository settings are outside this assignment.
 
+## Local compatibility required for all five tasks
+
+- Keep `Launch-Datastream.cmd` working with its current local URLs, test accounts, data paths, and companion app launch behavior. Enable staging configuration and hosted access rules only through the staging entry point. Existing local users must be able to sign in, open saved work, and publish or read private reports with their current permissions and setup.
+- Run `python -m pytest -q tests/test_datastream_local.py tests/test_devstream_portal_integration.py` before and after the changes. For shared startup, routing, or auth changes, also run a local-mode HTTP smoke check on separate ports with temporary data. Verify Hub and Devstream access, publisher sign-in, and authorized Portal reads with staging settings absent. Leave the user’s running services and local data alone.
+- Return the before and after results. Treat any new local regression as a blocker for the affected change and keep the other tasks moving.
+
 ## 1. Boot Datastream in a disposable staging environment
 
 **Deliverable.** Add a runnable staging package for the Hub/Devstream frontend, Devstream API, and Publishing Portal. Serve the built frontends, configure service URLs and storage paths explicitly, and document prerequisites, setup, startup, and shutdown. Reuse the existing application entry points and preserve the Windows launcher. Document where Slipstream and Context Ledger would connect if included in the launch, with any unresolved dependencies.
