@@ -11,7 +11,11 @@ export_bp = Blueprint('export_bp', __name__, url_prefix='/api')
 
 @export_bp.route('/export', methods=['GET'])
 def export_cleaned_data():
-    cleaned_data = get_cleaned_data()
+    return export_data(get_cleaned_data(), get_governance_policy())
+
+
+def export_data(cleaned_data, policy):
+    """Render a supplied dataset without replacing the desktop's working copy."""
     if cleaned_data is None:
         return jsonify({"error": "No cleaned data available to export"}), 400
 
@@ -21,7 +25,7 @@ def export_cleaned_data():
         else:
             df = cleaned_data
 
-        readiness = evaluate_dataset_readiness(df, get_governance_policy(), operation='export')
+        readiness = evaluate_dataset_readiness(df, policy, operation='export')
         if is_blocked(readiness):
             return jsonify(governance_error_payload(readiness)), 422
 

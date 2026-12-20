@@ -53,17 +53,22 @@ def read_settings(path: Path) -> PilotSettings:
     return PilotSettings.model_validate_json(path.read_bytes())
 
 
+def verify_test_account(settings_file: Path, test_accounts: TestAccounts,
+                        username: str, proof: str) -> Principal | None:
+    current = read_settings(settings_file)
+    if current.test_accounts != test_accounts or username not in {"dev", "user"}:
+        return None
+    for account in current.credentials:
+        if account.tenant_id == test_accounts.tenant_id and account.actor_id == username:
+            if compare_digest(proof, credential_proof(test_accounts.session_secret, account.token_sha256)):
+                return Principal(tenant_id=account.tenant_id, actor_id=username,
+                                 can_publish=account.can_publish and username == "dev")
+    return None
+
+
 def configure_test_accounts(app: Flask, settings_file: Path, test_accounts: TestAccounts):
     def verify(username: str, proof: str) -> Principal | None:
-        current = read_settings(settings_file)
-        if current.test_accounts != test_accounts or username not in {"dev", "user"}:
-            return None
-        for account in current.credentials:
-            if account.tenant_id == test_accounts.tenant_id and account.actor_id == username:
-                if compare_digest(proof, credential_proof(test_accounts.session_secret, account.token_sha256)):
-                    return Principal(tenant_id=account.tenant_id, actor_id=username,
-                                     can_publish=account.can_publish and username == "dev")
-        return None
+        return verify_test_account(settings_file, test_accounts, username, proof)
 
     return register_test_accounts(app, test_accounts.session_secret, verify)
 
