@@ -82,7 +82,8 @@ test('exposes sign-in placeholder, interactive visuals, topic context, how-to gu
 
   // How-To Guides tab switches step-by-step playbooks
   fireEvent.click(screen.getByRole('tab', { name: 'How-To Guides' }));
-  const mlGuideBtn = screen.getByRole('button', { name: /Local ML Studio/i });
+  const mlGuideBtn = within(screen.getByRole('tabpanel', { name: 'How-To Guides' }))
+    .getByRole('button', { name: /Local ML Studio/i });
   fireEvent.click(mlGuideBtn);
   expect(mlGuideBtn).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('heading', { name: /Train, benchmark, and export a local ML model/i })).toBeVisible();
@@ -156,6 +157,9 @@ test('applications suite renders aligned local launchers with accessible names, 
   expect(devstream.getByText('Active studio')).toBeVisible();
   expect(devstream.getByText('Available')).toBeVisible();
   expect(devstream.getByRole('link', { name: 'Open Devstream' })).toHaveAttribute('href', '/?app=devstream');
+  const tools = devstream.getByText('Studio tools');
+  expect(tools.closest('details')).not.toHaveAttribute('open');
+  fireEvent.click(tools);
   expect(devstream.getByRole('list', { name: 'Devstream capabilities' })).toBeVisible();
 
   const expectedCompanions = [

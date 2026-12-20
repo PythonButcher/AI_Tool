@@ -1805,6 +1805,13 @@ const GUIDE_ICONS = {
   'ml-experiment': FaBrain,
 };
 
+const WORKFLOW = [
+  { label: 'Prepare', Icon: FaLayerGroup },
+  { label: 'Analyze', Icon: FaChartBar },
+  { label: 'Verify', Icon: FaShieldAlt },
+  { label: 'Publish', Icon: FaRegFileAlt },
+];
+
 function GuideSteps({ guide }) {
   return (
     <ol className="platform-hub__steps">
@@ -1835,6 +1842,7 @@ function PlatformApplicationsSection({ featuredApp, companionApps, links, hubId 
     return companionApps.filter(app => (
       app.name.toLowerCase().includes(normalizedQuery)
       || (app.eyebrow && app.eyebrow.toLowerCase().includes(normalizedQuery))
+      || app.launchHint?.toLowerCase().includes(normalizedQuery)
       || (app.description && app.description.toLowerCase().includes(normalizedQuery))
     ));
   }, [companionApps, normalizedQuery]);
@@ -1921,11 +1929,14 @@ function PlatformApplicationsSection({ featuredApp, companionApps, links, hubId 
             </div>
 
             {Array.isArray(featuredApp.capabilities) && featuredApp.capabilities.length > 0 && (
-              <ul className="platform-hub__studio-caps" aria-label={`${featuredApp.name} capabilities`}>
-                {featuredApp.capabilities.map(capability => (
-                  <li key={capability}>{capability}</li>
-                ))}
-              </ul>
+              <details className="platform-hub__tools">
+                <summary>Studio tools</summary>
+                <ul className="platform-hub__studio-caps" aria-label={`${featuredApp.name} capabilities`}>
+                  {featuredApp.capabilities.map(capability => (
+                    <li key={capability}>{capability}</li>
+                  ))}
+                </ul>
+              </details>
             )}
           </article>
         );
@@ -1992,7 +2003,9 @@ function PlatformApplicationsSection({ featuredApp, companionApps, links, hubId 
                   </div>
                 </div>
 
-                <p className="platform-hub__tile-desc">{app.description}</p>
+                <p className="platform-hub__tile-desc">
+                  {isLocal && app.launchHint ? app.launchHint : app.description}
+                </p>
 
                 {isLocal ? (
                   <div
@@ -2132,7 +2145,6 @@ export default function PlatformHub({ links = {}, headingRef, applications = PLA
 
   const activeVisual = PLATFORM_VISUALS.find(item => item.id === activeVisualId) || PLATFORM_VISUALS[0];
   const activeTopic = CONTEXT_TOPICS.find(item => item.id === activeTopicId) || CONTEXT_TOPICS[0];
-  const relatedGuide = GUIDANCE_PLAYBOOKS.find(guide => guide.id === activeTopic.relatedGuideId);
   const activeGuide = GUIDANCE_PLAYBOOKS.find(item => item.id === activeGuideId) || GUIDANCE_PLAYBOOKS[0];
   const featuredApp = !reader && applications.find(item => item.featured);
   const companionApps = applications.filter(item => reader
@@ -2288,9 +2300,6 @@ export default function PlatformHub({ links = {}, headingRef, applications = PLA
             <h1 id="platform-hub-title" ref={headingRef} tabIndex={-1}>
               Datastream
             </h1>
-            <p className="platform-hub__lead">
-              Analyze data, trace source evidence, and explore published reports.
-            </p>
           </section>
 
           {/* Applications Suite */}
@@ -2368,45 +2377,46 @@ export default function PlatformHub({ links = {}, headingRef, applications = PLA
                   })}
                 </div>
 
-                <div className="platform-hub__context-columns">
+                <div className="platform-hub__context-columns" key={activeTopic.id}>
                   <div className="platform-hub__context-lead">
-                    <span
-                      className="platform-hub__status"
-                      data-available={activeTopic.availableNow ? '' : undefined}
-                    >
-                      {activeTopic.status}
-                    </span>
+                    {activeTopic.id !== 'architecture' && (
+                      <span className="platform-hub__status" data-available={activeTopic.availableNow ? '' : undefined}>
+                        {activeTopic.status}
+                      </span>
+                    )}
                     <h3>{activeTopic.title}</h3>
-                    <p>{activeTopic.summary}</p>
+                    {activeTopic.id === 'architecture' ? (
+                      <ol className="platform-hub__flow">
+                        {WORKFLOW.map(({ label, Icon }) => (
+                          <li key={label}>
+                            <Icon aria-hidden="true" />
+                            {label}
+                          </li>
+                        ))}
+                      </ol>
+                    ) : <p>{activeTopic.summary}</p>}
+                  </div>
+                  <div className="platform-hub__topic-actions">
+                    <details>
+                      <summary>Details</summary>
+                      <ul className="platform-hub__editorial-list">
+                        {activeTopic.points.map(point => (
+                          <li key={point}>
+                            <FaCheck aria-hidden="true" />
+                            <span>{point}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
                     <button
                       type="button"
                       className="platform-hub__inline-action"
                       onClick={() => openGuide(activeTopic.relatedGuideId)}
                     >
-                      <FaBookOpen aria-hidden="true" /> Open related how-to guide <FaArrowRight aria-hidden="true" />
+                      <FaBookOpen aria-hidden="true" /> Open guide
                     </button>
                   </div>
-
-                  <ul className="platform-hub__editorial-list">
-                    {activeTopic.points.map(point => (
-                      <li key={point}>
-                        <FaCheck aria-hidden="true" />
-                        <span>{point}</span>
-                      </li>
-                    ))}
-                  </ul>
                 </div>
-                {relatedGuide && (
-                  <section className="platform-hub__related-guide">
-                    <div className="platform-hub__guide-header">
-                      <h3>{relatedGuide.title}</h3>
-                      <span className="platform-hub__guide-tip">
-                        <FaBookOpen aria-hidden="true" /> {relatedGuide.duration}
-                      </span>
-                    </div>
-                    <GuideSteps guide={relatedGuide} />
-                  </section>
-                )}
               </div>
             )}
 
@@ -2489,11 +2499,6 @@ export default function PlatformHub({ links = {}, headingRef, applications = PLA
           <figure className="platform-hub__showcase-figure">
             <div className="platform-hub__showcase-media">
               <img src={activeVisual.src} alt={activeVisual.alt} width="1376" height="768" />
-              <div className="platform-hub__showcase-scrim" aria-hidden="true" />
-              <div className="platform-hub__showcase-overlay">
-                <span className="platform-hub__showcase-index">{activeVisual.index} / 03</span>
-                <span className="platform-hub__showcase-eyebrow">{activeVisual.eyebrow}</span>
-              </div>
             </div>
 
             <div className="platform-hub__visual-switcher" role="group" aria-label="Platform visual previews">
@@ -2507,30 +2512,31 @@ export default function PlatformHub({ links = {}, headingRef, applications = PLA
                     aria-pressed={selected}
                     onClick={() => setActiveVisualId(visual.id)}
                   >
-                    <span className="platform-hub__visual-idx" aria-hidden="true">{visual.index}</span>
                     <span>{visual.tabLabel}</span>
                   </button>
                 );
               })}
             </div>
 
-            <figcaption className="platform-hub__showcase-copy">
+            <figcaption key={activeVisual.id} className="platform-hub__showcase-copy">
               <h2>{activeVisual.title}</h2>
               <p>{activeVisual.caption}</p>
 
-              <ul className="platform-hub__showcase-points">
-                {activeVisual.highlights.map(line => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-
-              <button
-                type="button"
-                className="platform-hub__inline-action"
-                onClick={() => openTopic(activeVisual.topicId)}
-              >
-                Explore {activeVisual.tabLabel.toLowerCase()} context <FaArrowRight aria-hidden="true" />
-              </button>
+              <details>
+                <summary>Learn more</summary>
+                <ul className="platform-hub__showcase-points">
+                  {activeVisual.highlights.map(line => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  className="platform-hub__inline-action"
+                  onClick={() => openTopic(activeVisual.topicId)}
+                >
+                  View topic <FaArrowRight aria-hidden="true" />
+                </button>
+              </details>
             </figcaption>
           </figure>
           <nav className="platform-hub__guide-links" aria-label="Devstream guides">
@@ -2547,7 +2553,7 @@ export default function PlatformHub({ links = {}, headingRef, applications = PLA
                   }}
                 >
                   <Icon aria-hidden="true" />
-                  <span>{guide.title}</span>
+                  <span>{guide.shortTitle}</span>
                   <small>{guide.duration}</small>
                   <FaArrowRight aria-hidden="true" />
                 </button>

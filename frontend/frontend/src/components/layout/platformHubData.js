@@ -37,7 +37,7 @@ export const PLATFORM_APPLICATIONS = [
     id: 'devstream',
     name: 'Devstream',
     eyebrow: 'Active studio',
-    description: 'Prepare data, ask questions in AI Chat, and build models in ML Studio.',
+    description: 'Analyze data with AI Chat and ML Studio.',
     iconKey: 'devstream',
     featured: true,
     capabilities: [
@@ -53,6 +53,7 @@ export const PLATFORM_APPLICATIONS = [
   {
     id: 'slipstream',
     name: 'Slipstream',
+    launchHint: 'Trace extracted values to their source.',
     eyebrow: 'Document intelligence',
     description: 'Extract details from documents and trace them to source evidence.',
     iconKey: 'slipstream',
@@ -64,6 +65,7 @@ export const PLATFORM_APPLICATIONS = [
   {
     id: 'context-ledger',
     name: 'Context Ledger',
+    launchHint: 'Check definitions and evidence.',
     eyebrow: 'Governed context',
     description: 'Look up governed business context and review its supporting evidence.',
     iconKey: 'context-ledger',
@@ -73,6 +75,7 @@ export const PLATFORM_APPLICATIONS = [
   {
     id: 'publishing-portal',
     name: 'Publishing Portal',
+    launchHint: 'Open reports and snapshots.',
     eyebrow: 'Business reporting',
     description:
       'Browse private reports with approved Excel workbooks, RDL definitions, and table snapshots.',
@@ -85,14 +88,12 @@ export const PLATFORM_APPLICATIONS = [
 export const PLATFORM_VISUALS = [
   {
     id: 'data-fabric',
-    index: '01',
     tabLabel: 'Architecture',
-    eyebrow: 'Platform architecture',
-    title: 'Shared semantic fabric across tools',
+    title: 'Connected workspaces',
     src: dataFabricVisual,
     alt: 'Layered glass data planes connected by mineral blue and teal pathways representing sources, semantic definitions, and insights',
     caption:
-      'Connect raw tables, reviewed documents, and governed business definitions so teams reuse work instead of rebuilding logic.',
+      'Switch apps from the Hub and keep your Devstream drafts open.',
     highlights: [
       'Devstream anchors live data prep, modeling, and analysis today',
       'Companion apps plug into shared identifiers and revision contracts',
@@ -102,14 +103,12 @@ export const PLATFORM_VISUALS = [
   },
   {
     id: 'analytics-surface',
-    index: '02',
     tabLabel: 'Analytics & ML',
-    eyebrow: 'Devstream intelligence',
-    title: 'Deterministic profiling, Analytics & local ML',
+    title: 'Explore your data',
     src: analyticsSurfaceVisual,
     alt: 'Minimalist glass analytical bar clusters and smooth teal confidence bands over a dark slate coordinate plane',
     caption:
-      'Inspect completeness automatically on upload, refine reproducibly in Power Query, visualize interactively, and benchmark local models against honest baselines.',
+      'Profile a dataset, build charts, and compare local models.',
     highlights: [
       'Explicit Save Dataset commits clean revisions to Data Hub',
       'BI-first AI Chat stays grounded in your active dataset schema',
@@ -119,14 +118,12 @@ export const PLATFORM_VISUALS = [
   },
   {
     id: 'evidence-lineage',
-    index: '03',
     tabLabel: 'Lineage',
-    eyebrow: 'Provenance & governance',
-    title: 'Verifiable results with evidence intact',
+    title: 'Trace a result',
     src: evidenceLineageVisual,
     alt: 'Frosted glass document slabs and structured schema tiles linked by hairline conduits into a verification prism',
     caption:
-      'Designed for the roadmap where every shared figure traces back to contributing rows, approved Blueprints, and exact document passages under current permissions.',
+      'Planned lineage tools will link reported figures to source rows and passages.',
     highlights: [
       'Planned Google OAuth & SSO anchors workspace ownership',
       'Dataset Trust remains distinct from remembered AI context',
