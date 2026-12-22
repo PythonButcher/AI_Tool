@@ -37,7 +37,7 @@ import {
 } from 'react-icons/fa';
 import { AccountGlyph } from './ModernActionIcons';
 import { ThemeContext } from '../../context/ThemeContext';
-import DatastreamAccount, { useDatastreamAccount } from './DatastreamAccount';
+import DatastreamAccount, { isReader, useDatastreamAccount } from './DatastreamAccount';
 import {
   ACCOUNT_PREVIEW,
   CONTEXT_TOPICS,
@@ -61,6 +61,7 @@ import {
 import './PlatformHub.css';
 
 const APP_ICONS = {
+  admin: FaShieldAlt,
   devstream: FaChartBar,
   slipstream: FaRegFileAlt,
   'context-ledger': FaLayerGroup,
@@ -207,7 +208,7 @@ function readFallbackTheme() {
   }
 }
 
-function useHubTheme() {
+export function useHubTheme() {
   const themeContext = useContext(ThemeContext);
   const [fallbackTheme, setFallbackTheme] = useState(readFallbackTheme);
   const [palette, setPalette] = useState(readStoredPalette);
@@ -2053,6 +2054,7 @@ function PlatformApplicationsSection({ featuredApp, companionApps, links, hubId 
                     <a
                       className="platform-hub__tile-launch"
                       href={localLaunch.href}
+                      onClick={localLaunch.onClick}
                       rel="noreferrer"
                       aria-describedby={startupId}
                     >
@@ -2089,7 +2091,7 @@ function PlatformApplicationsSection({ featuredApp, companionApps, links, hubId 
 
 export default function PlatformHub({ links = {}, headingRef, applications = PLATFORM_APPLICATIONS }) {
   const account = useDatastreamAccount();
-  const reader = account?.session?.can_publish === false;
+  const reader = isReader(account?.session);
   const { isDark, palette, handleToggleTheme, handleSelectPalette } = useHubTheme();
   const [activeVisualId, setActiveVisualId] = useState(PLATFORM_VISUALS[0].id);
   const [activeDockTab, setActiveDockTab] = useState('context');
@@ -2149,7 +2151,7 @@ export default function PlatformHub({ links = {}, headingRef, applications = PLA
   const featuredApp = !reader && applications.find(item => item.featured);
   const companionApps = applications.filter(item => reader
     ? ['slipstream', 'publishing-portal'].includes(item.id) || (item.id === 'context-ledger' && links[item.id])
-    : !item.featured);
+    : !item.featured && (item.id !== 'admin' || (account?.session?.can_admin && links.admin)));
 
   return (
     <main

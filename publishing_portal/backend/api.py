@@ -118,6 +118,19 @@ def create_app(
     def list_reports():
         return jsonify(reports=store.list_reports(identity()))
 
+    @app.post("/api/publishing/v1/reports/<publication_id>/withdraw")
+    def withdraw_report(publication_id):
+        principal = identity()
+        validate_release_path(publication_id, None)
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) != {"expected_current_version_id"}:
+            raise PortalError(400, "invalid_withdrawal", "Provide the expected current version ID.")
+        try:
+            expected = _VERSION_ID.validate_python(body["expected_current_version_id"], strict=True)
+        except ValidationError as exc:
+            raise PortalError(400, "invalid_withdrawal", "Provide the expected current version ID.") from exc
+        return jsonify(store.withdraw(principal, publication_id, expected))
+
     @app.get("/api/publishing/v1/reports/<publication_id>")
     @app.get("/api/publishing/v1/reports/<publication_id>/versions/<version_id>")
     def resolve_report(publication_id: str, version_id: str | None = None):
@@ -141,7 +154,7 @@ def create_app(
     def read_report_request(model):
         principal = identity()
         if (not principal.can_publish or principal.tenant_id != local_report_tenant
-                or principal.actor_id != "dev" or report_review_key is None):
+                or principal.actor_id not in {"dev", "admin"} or report_review_key is None):
             raise PortalError(403, "publish_forbidden", "This identity cannot publish reports.")
         try:
             commands = request.form.getlist("command")

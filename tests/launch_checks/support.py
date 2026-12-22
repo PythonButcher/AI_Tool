@@ -74,9 +74,9 @@ def provision(root, tenant="north"):
 
 
 @contextmanager
-def tenant_api(root, name="north"):
+def tenant_api(root, name="north", *, restart=None):
     """Exercise staging API routing without requiring Node or an existing build."""
-    passwords = provision(root, name)
+    passwords = provision(root, name) if restart is None else restart
     with ExitStack() as stack:
         stack.enter_context(patch.dict(os.environ))
         for module, key in ((backend_db, "DB_PATH"), (backend_db, "_SCHEMA_READY"),
@@ -85,11 +85,11 @@ def tenant_api(root, name="north"):
             stack.enter_context(patch.object(module, key, getattr(module, key)))
         stack.enter_context(patch.dict(vars(global_state)))
         global_state.set_uploaded_df(None)
-        hub = stack.enter_context(make_server("127.0.0.1", 0, None))
-        portal = stack.enter_context(make_server("127.0.0.1", 0, None))
+        hub = stack.enter_context(make_server("127.0.0.1", 0, None, threaded=True))
+        portal = stack.enter_context(make_server("127.0.0.1", 0, None, threaded=True))
         api, publishing = applications(root, hub.server_port, portal.server_port)
         for server, dev in ((hub, api), (portal, None)):
-            server.app = site("api", server.server_port, root / "no-site", publishing, dev)
+            server.app = site("hub" if dev else "portal", server.server_port, root / "no-site", publishing, dev)
             thread = Thread(target=server.serve_forever, args=(0.05,), daemon=True)
             thread.start()
             stack.callback(thread.join)
@@ -116,8 +116,8 @@ def save_model(dev):
     return saved["dataset_id"]
 
 
-def release_report(dev, title, approval=None, previous=None):
-    files = {"excel": make_report_files()["excel"]}
+def release_report(dev, title, approval=None, previous=None, attachment=None):
+    files = {"excel": attachment or make_report_files()["excel"]}
     package = {"title": title, "scope_label": "Synthetic ledger", "as_of": "2026-11-30",
                "source_app": "devstream", "source_id": "ledger",
                "source_revision": sha256(files["excel"][1]).hexdigest()}

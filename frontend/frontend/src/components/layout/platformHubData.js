@@ -34,6 +34,14 @@ export const HUB_COLOR_THEMES = [
 
 export const PLATFORM_APPLICATIONS = [
   {
+    id: 'admin',
+    name: 'Admin Portal',
+    eyebrow: 'Administration',
+    description: 'Manage access, review activity and check service health.',
+    iconKey: 'admin',
+    localLaunch: { startup: 'Opens in this Hub. Your Devstream workspace stays open.' },
+  },
+  {
     id: 'devstream',
     name: 'Devstream',
     eyebrow: 'Active studio',

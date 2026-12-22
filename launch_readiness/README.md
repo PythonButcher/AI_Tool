@@ -5,6 +5,9 @@ loopback with test identities. Leave `Launch-Datastream.cmd` and its profile for
 ordinary desktop use. The smoke tests never open a browser. Browser acceptance
 stays with the user.
 
+See [Admin Portal and batch 2 checks](admin.md) for desktop credentials,
+account recovery, activity history, permissions, workload limits and offline AI checks.
+
 ## Release command
 
 Install Python 3.11, Node 22.19 with npm 10 and Git. Run these PowerShell commands
@@ -67,8 +70,8 @@ links and version links. The services share no externally listening backend port
 Use one process, account file and storage directory per tenant. The catalog and
 working data have process scope. Startup binds a new directory to the configured
 test tenant and rejects mixed tenants, per-dataset reassignment and a changed
-tenant. Only the verified `dev` publisher can use the enabled Devstream routes.
-Use separate profiles for `dev` and `user`. Staging uses a port-specific cookie
+tenant. Verified `dev` and `admin` sessions can use the enabled Devstream routes.
+Use separate profiles for each account. Staging uses a port-specific cookie
 on /api. Supply the returned X-Datastream-CSRF token for API writes. Ordinary
 Hub forms may use their exact same-origin Origin header. Publishing keeps its
 own token requirement. A View grant is required to read a report, including
@@ -103,8 +106,9 @@ its stale `.in-use` marker. Use a new destination after an interrupted copy.
 | catalog.db | Data Hub sources, saved definitions, versions, workspace and activation mappings, relationships, objects, semantic metadata and lineage |
 | managed/ | Original upload bytes and derived or imported table snapshots referenced by managed storage keys |
 | approvals.db | Approved manifest bytes, publisher, tenant, review digest and any approval expiry |
-| releases.db | Publication heads, versions, snapshot content, grants, replay records, report packages, metadata and original attachment blobs |
-| staging-accounts.json and tenant.txt | Test credential digests, session and review secret, actor roles and tenant binding. Retain the matching passwords separately. |
+| releases.db | Publication heads, withdrawal receipts, versions, snapshot content, grants, replay records, report packages, metadata and original attachment blobs |
+| staging-accounts.json and tenant.txt | Test credential digests, session and review secret, actor roles, enabled state, session versions, publishing rights and tenant binding. Retain the matching passwords separately. |
+| staging-accounts.audit.db | Recent request events and last successful sign-ins, when present |
 
 With the service stopped, run these commands from the same shell.
 

@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify, request
 from io import BytesIO
 import json
-import logging
+from zipfile import BadZipFile, ZipFile
 
 from backend.services.dataset_context import read_dataset_file
 from backend.services.data_catalog_lineage import (
@@ -15,7 +15,17 @@ from backend.services.semantic_model import infer_semantic_model_from_dataframe
 from backend.services.workspace_context import WorkspaceContextError, register_managed_upload
 from backend.utils.global_state import set_governance_state, set_semantic_model, set_uploaded_df
 
-logger = logging.getLogger(__name__)
+MAX_EXCEL_ROWS = 50_000
+MAX_EXCEL_CELLS = 1_000_000
+MAX_EXCEL_BYTES = 32 * 1024 * 1024
+
+
+def spreadsheet_limit():
+    return jsonify(code="spreadsheet_limit", error=(
+        "Split the workbook into smaller files. Each workbook must fit in 32 MiB expanded, "
+        "with up to 50,000 data rows and 1,000,000 cells on the imported sheet."
+    )), 413
+
 
 upload_bp = Blueprint('upload_bp', __name__, url_prefix='/api')
 
@@ -32,8 +42,21 @@ def upload_file():
     try:
         # Read the request body once. Parsing and managed persistence both use
         # these server-received bytes; no client path is accepted or trusted.
-        file_bytes = file.stream.read()
-        df = read_dataset_file(BytesIO(file_bytes), filename=file.filename)
+        name = file.filename.lower()
+        excel = name.endswith((".xlsx", ".xls"))
+        file_bytes = file.stream.read(MAX_EXCEL_BYTES + 1 if excel else -1)
+        if excel and len(file_bytes) > MAX_EXCEL_BYTES:
+            return spreadsheet_limit()
+        try:
+            if name.endswith(".xlsx"):
+                with ZipFile(BytesIO(file_bytes)) as archive:
+                    if sum(item.file_size for item in archive.infolist()) > MAX_EXCEL_BYTES:
+                        return spreadsheet_limit()
+            df = read_dataset_file(BytesIO(file_bytes), filename=file.filename)
+        except (BadZipFile, ValueError, KeyError, TypeError, OSError):
+            return jsonify(code="invalid_upload", error="Check the file format and header row, then upload again."), 400
+        if excel and (len(df.index) > MAX_EXCEL_ROWS or df.size > MAX_EXCEL_CELLS):
+            return spreadsheet_limit()
         raw_policy = request.form.get('governance_policy') or request.form.get('governancePolicy')
         policy = normalize_governance_policy(json.loads(raw_policy) if raw_policy else None)
         readiness = evaluate_dataset_readiness(df, policy, operation='upload')
@@ -87,8 +110,8 @@ def upload_file():
             'analysis_context': registered['analysis_context'],
         }), 200
 
-    except (json.JSONDecodeError, GovernancePolicyError) as e:
-        return jsonify({'error': f'Invalid governance policy: {str(e)}'}), 400
+    except (json.JSONDecodeError, GovernancePolicyError):
+        return jsonify(code="invalid_policy", error="Check the governance policy fields and JSON."), 400
     except WorkspaceContextError as e:
         status_by_code = {
             'workspace_not_found': 404,
@@ -103,6 +126,5 @@ def upload_file():
         return jsonify({
             'error': {'code': e.code, 'message': str(e)}
         }), status_by_code.get(e.code, 400)
-    except Exception as e:
-        logger.exception("Failed to process uploaded file %s", file.filename)
-        return jsonify({'error': f'Failed to process the file: {str(e)}'}), 500
+    except Exception:
+        return jsonify(code="upload_failed", error="Could not process this file. Check the format and available storage."), 500

@@ -6,9 +6,22 @@ import './DatastreamAccount.css';
 const SESSION_URL = '/api/publishing/v1/test-session';
 const UNAVAILABLE = 'The Hub could not load local Datastream accounts. Try again.';
 const AccountContext = createContext(null);
+const ACCOUNT_CHANGED = 'datastream-account-changed';
+
+function notifyTabs() {
+  try {
+    window.localStorage.setItem(ACCOUNT_CHANGED, String(Date.now()));
+  } catch {
+    // Focus and session refresh still work without browser storage.
+  }
+}
 
 export function useDatastreamAccount() {
   return useContext(AccountContext);
+}
+
+export function isReader(session) {
+  return (session?.can_open_devstream ?? session?.can_publish) === false;
 }
 
 function validSession(session) {
@@ -21,7 +34,8 @@ export function DatastreamAccountProvider({ portalUrl, children }) {
   const request = useRef(null);
 
   const send = useCallback(async (method, options) => {
-    if (request.current) return;
+    if (request.current && method === 'GET') return;
+    request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     setPending(true);
@@ -34,16 +48,21 @@ export function DatastreamAccountProvider({ portalUrl, children }) {
       if (controller.signal.aborted) return;
       if (response.ok && validSession(body)) {
         setAccount({ status: 'ready', session: body, error: '' });
+        if (method === 'POST') notifyTabs();
       } else if (response.status === 204 || response.status === 401) {
         const error = method === 'POST' ? 'The test username or password was rejected.' : '';
         setAccount({ status: 'ready', session: null, error });
+        if (method === 'DELETE') notifyTabs();
       } else if (response.status === 403 && body?.code === 'csrf_required') {
-        setAccount(previous => ({ ...previous, error: 'Refresh your account before signing out again.' }));
+        setAccount({ status: 'unavailable', session: null, error: 'Refresh your account before signing out again.' });
       } else {
-        setAccount(previous => ({ ...previous, status: 'unavailable', error: body?.error || UNAVAILABLE }));
+        setAccount(previous => ({ session: previous.session?.can_admin ? null : previous.session,
+          status: 'unavailable', error: body?.error || UNAVAILABLE }));
       }
     } catch {
-      if (!controller.signal.aborted) setAccount(previous => ({ ...previous, status: 'unavailable', error: UNAVAILABLE }));
+      if (!controller.signal.aborted) setAccount(previous => ({
+        session: previous.session?.can_admin ? null : previous.session, status: 'unavailable', error: UNAVAILABLE,
+      }));
     } finally {
       if (request.current === controller) {
         request.current = null;
@@ -65,6 +84,31 @@ export function DatastreamAccountProvider({ portalUrl, children }) {
     };
   }, [send]);
 
+  const refresh = useCallback(() => send('GET'), [send]);
+  const invalidate = useCallback(() => {
+    request.current?.abort();
+    request.current = null;
+    setAccount({ status: 'checking', session: null, error: '' });
+    send('GET');
+  }, [send]);
+  useEffect(() => {
+    function changed(event) {
+      if (event.key === ACCOUNT_CHANGED) invalidate();
+    }
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, [invalidate]);
+  useEffect(() => {
+    if (!account.session?.can_admin) return undefined;
+    const timer = window.setInterval(refresh, 15000);
+    const expiry = account.session.expires_at;
+    const deadline = expiry && window.setTimeout(invalidate, Math.max(0, expiry * 1000 - Date.now()));
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(deadline);
+    };
+  }, [account.session?.can_admin, account.session?.expires_at, refresh, invalidate]);
+
   function signIn(username, password) {
     return send('POST', {
       headers: { 'Content-Type': 'application/json', 'X-Datastream-Test-Login': '1' },
@@ -77,7 +121,7 @@ export function DatastreamAccountProvider({ portalUrl, children }) {
   }
 
   return (
-    <AccountContext.Provider value={{ ...account, portalUrl, pending, signIn, signOut, refresh: () => send('GET') }}>
+    <AccountContext.Provider value={{ ...account, portalUrl, pending, signIn, signOut, refresh, invalidate }}>
       {children}
     </AccountContext.Provider>
   );
@@ -89,7 +133,7 @@ export default function DatastreamAccount({ inline = false }) {
   if (!account) return null;
 
   const { session, status, error, pending, signIn, signOut, refresh } = account;
-  const role = session?.can_publish ? 'Publisher' : 'Reader';
+  const role = session?.can_admin ? 'Administrator' : session?.can_publish ? 'Publisher' : isReader(session) ? 'Reader' : 'Developer';
 
   function submit(event) {
     event.preventDefault();

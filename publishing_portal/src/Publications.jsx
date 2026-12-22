@@ -349,7 +349,7 @@ function SelectionForm({ dataset, metadata, session }) {
         const { approval_id } = await request('/selections/approve', {
           body: { selection: review.selection, reviewed_sha256: review.reviewed_sha256 }, csrf: session.csrf_token,
         });
-        operation = { key: crypto.randomUUID(), body: { approval_id, view_actor_ids: includePublisher ? ['user', 'dev'] : ['user'] } };
+        operation = { key: crypto.randomUUID(), body: { approval_id, view_actor_ids: includePublisher ? ['user', session.actor_id] : ['user'] } };
         setRelease(operation);
       }
       const released = await request('/releases', { ...operation, csrf: session.csrf_token });

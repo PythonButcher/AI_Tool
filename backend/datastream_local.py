@@ -186,6 +186,7 @@ def launch(
     hotload = {
         **os.environ, "BROWSER": "none", "HOST": "127.0.0.1", "PORT": str(options.hub_port), "PYTHONUNBUFFERED": "1",
         "DATASTREAM_PUBLISHING_PORT": str(options.publishing_port),
+        "DATASTREAM_HUB_PORT": str(options.hub_port),
         "DATASTREAM_ACCOUNT_SETTINGS": str(data / "test-accounts.json"),
         "DATASTREAM_REPORT_APPROVALS": str(data / "approvals.db"),
         "DATASTREAM_PORTAL_UI_PORT": str(options.portal_port),
@@ -311,10 +312,10 @@ def launch(
 def main() -> None:
     if os.name != "nt":
         raise SystemExit("This launcher uses the Windows local setup.")
-    from backend.datastream_accounts import private_path, provision_test_accounts
+    from backend.datastream_accounts import private_path, provision_test_accounts, upgrade_test_accounts
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--init", action="store_true", help="provision the two accounts in a new private settings file")
+    parser.add_argument("--init", action="store_true", help="provision the test accounts in a new private settings file")
     parser.add_argument("--accounts-only", action="store_true", help="prepare accounts without starting the apps")
     parser.add_argument("--hub-only", action="store_true", help="start the Hub and its sign-in only")
     parser.add_argument("--data", type=Path, default=default_data_path())
@@ -339,7 +340,8 @@ def main() -> None:
             for username, password in passwords.items():
                 print(f"{username}: {password}", flush=True)
         if not settings.is_file():
-            raise RuntimeError("First run: use --init to generate the two passwords and start Datastream.")
+            raise RuntimeError("First run: use --init to generate passwords and start Datastream.")
+        upgrade_test_accounts(settings)
         if options.accounts_only:
             return
         launch(options, data, cli)

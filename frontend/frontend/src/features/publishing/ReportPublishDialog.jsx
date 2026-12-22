@@ -77,8 +77,7 @@ export default function ReportPublishDialog({ open, onClose, sourceRequest }) {
   const sessionKey = session ? `${session.tenant_id}:${session.actor_id}:${session.csrf_token}` : '';
   const canPublish = Boolean(
     account?.status === 'ready'
-    && session?.can_publish
-    && session.actor_id === 'dev',
+    && session?.can_publish,
   );
   const srcKey = sourceIdentityKey(sourceRequest);
 

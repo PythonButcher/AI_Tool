@@ -164,6 +164,11 @@ CREATE TABLE IF NOT EXISTS snapshot_content (
     version_id TEXT PRIMARY KEY REFERENCES releases(version_id),
     manifest BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS withdrawals (
+    publication_id TEXT PRIMARY KEY REFERENCES publications(publication_id),
+    version_id TEXT NOT NULL REFERENCES releases(version_id),
+    withdrawn_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS view_grants (
     version_id TEXT NOT NULL REFERENCES releases(version_id),
     actor_id TEXT NOT NULL,
@@ -397,6 +402,29 @@ class SnapshotStore:
                     raise sqlite3.DatabaseError("Report asset did not round-trip")
             self._advance_release(db, row, snapshot)
             return _metadata(row)
+
+    def withdraw(self, principal: Principal, publication_id: str, expected: str) -> dict:
+        if not principal.can_publish:
+            raise PortalError(403, "publish_forbidden", "Publishing permission is required.")
+        with self._write() as db:
+            row = db.execute(
+                """SELECT p.current_version_id, w.version_id, w.withdrawn_at
+                   FROM publications p LEFT JOIN withdrawals w USING (publication_id)
+                   WHERE p.publication_id=? AND p.tenant_id=? AND p.owner_actor_id=?""",
+                (publication_id, principal.tenant_id, principal.actor_id),
+            ).fetchone()
+            if row is None:
+                raise _not_found()
+            current = row["current_version_id"]
+            if (current or row["version_id"]) != expected:
+                raise PortalError(409, "version_conflict", "The expected current release has changed.")
+            when = row["withdrawn_at"]
+            if current:
+                when = datetime.now(timezone.utc).isoformat()
+                db.execute("INSERT INTO withdrawals VALUES (?,?,?)", (publication_id, current, when))
+                # All library and pinned reads require a current grant, including snapshot downloads.
+                db.execute("UPDATE publications SET current_version_id=NULL WHERE publication_id=?", (publication_id,))
+            return dict(publication_id=publication_id, version_id=expected, withdrawn_at=when)
 
     def list_visible(self, principal: Principal) -> list[dict]:
         with closing(self._connect()) as db:

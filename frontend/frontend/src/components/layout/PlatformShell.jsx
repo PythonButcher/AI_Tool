@@ -3,7 +3,8 @@ import { HelpOverlayProvider } from '../../context/HelpOverlayContext';
 import { MuiThemeContext } from '../../context/MuiThemeContext';
 import { WarehouseProvider } from '../../context/WarehouseContext';
 import PlatformHub, { PlatformLanding } from './PlatformHub';
-import { DatastreamAccountProvider, useDatastreamAccount } from './DatastreamAccount';
+import { DatastreamAccountProvider, isReader, useDatastreamAccount } from './DatastreamAccount';
+import AdminPortal from './AdminPortal';
 import { DEVSTREAM_WORKSPACE_ID } from './workspacePortal';
 
 const APP_PARAMETER = 'app';
@@ -19,7 +20,7 @@ function isDevstream(href) {
 function platformHref(href, openDevstream) {
   const url = new URL(href);
   if (openDevstream) url.searchParams.set(APP_PARAMETER, DEVSTREAM_APP);
-  else if (isDevstream(href)) url.searchParams.delete(APP_PARAMETER);
+  else if (isDevstream(href) || url.searchParams.get(APP_PARAMETER) === 'admin') url.searchParams.delete(APP_PARAMETER);
   return url.href;
 }
 
@@ -33,12 +34,15 @@ export default function PlatformShell({ Workspace }) {
 function PlatformRoutes({ Workspace }) {
   const account = useDatastreamAccount();
   const [href, setHref] = useState(() => window.location.href);
-  const reader = account?.session?.can_publish === false;
+  const reader = isReader(account?.session);
+  const wantsAdmin = new URL(href).searchParams.get(APP_PARAMETER) === 'admin';
+  const canAdmin = account?.status === 'ready' && account.session?.can_admin === true;
   const checking = account?.status === 'checking';
   const signedOut = Boolean(account && !account.session);
   const canOpenWorkspace = !signedOut && !reader;
   const showWorkspace = canOpenWorkspace && isDevstream(href);
-  const view = checking ? 'checking' : signedOut ? 'landing' : showWorkspace ? 'workspace' : 'hub';
+  const view = checking ? 'checking' : signedOut ? 'landing' : showWorkspace ? 'workspace'
+    : wantsAdmin && canAdmin ? 'admin' : 'hub';
   const [hasOpenedWorkspace, setHasOpenedWorkspace] = useState(() => isDevstream(href));
   const workspaceRef = useRef(null);
   const pageHeadingRef = useRef(null);
@@ -65,18 +69,20 @@ function PlatformRoutes({ Workspace }) {
   }, [syncLocation]);
 
   useEffect(() => {
-    document.title = showWorkspace ? 'Devstream | Datastream' : 'Datastream';
-  }, [showWorkspace]);
+    document.title = showWorkspace ? 'Devstream | Datastream' : view === 'admin' ? 'Admin Portal | Datastream' : 'Datastream';
+  }, [showWorkspace, view]);
 
   useEffect(() => {
-    if (checking || canOpenWorkspace) return;
-    setHasOpenedWorkspace(false);
-    lastWorkspaceFocus.current = null;
-    if (!isDevstream(href)) return;
+    if (checking) return;
+    if (!canOpenWorkspace) {
+      setHasOpenedWorkspace(false);
+      lastWorkspaceFocus.current = null;
+    }
+    if (!(wantsAdmin && !canAdmin) && !(isDevstream(href) && !canOpenWorkspace)) return;
     const safeHref = platformHref(href, false);
     window.history.replaceState(null, '', safeHref);
     setHref(safeHref);
-  }, [href, checking, canOpenWorkspace]);
+  }, [href, checking, canOpenWorkspace, wantsAdmin, canAdmin]);
 
   useEffect(() => {
     const from = previousView.current;
@@ -105,6 +111,11 @@ function PlatformRoutes({ Workspace }) {
   const hubLink = { href: platformHref(href, false), onClick: handleNavigation };
   const devstreamLink = { href: platformHref(href, true), onClick: handleNavigation };
   const links = { devstream: devstreamLink };
+  if (canAdmin) {
+    const destination = new URL(href);
+    destination.searchParams.set(APP_PARAMETER, 'admin');
+    links.admin = { href: destination.href, onClick: handleNavigation };
+  }
   const hostname = new URL(href).hostname;
   if (account?.portalUrl) links['publishing-portal'] = { href: account.portalUrl };
   if (account?.session) {
@@ -118,9 +129,10 @@ function PlatformRoutes({ Workspace }) {
       {checking && <main className="platform-session-check" aria-busy="true"><p role="status">Checking Datastream sign-in…</p></main>}
       {view === 'landing' && <PlatformLanding headingRef={pageHeadingRef} />}
       {view === 'hub' && <PlatformHub links={links} headingRef={pageHeadingRef} />}
+      {view === 'admin' && <AdminPortal key={account.session.csrf_token} hubLink={hubLink} headingRef={pageHeadingRef} />}
       {/* Keep open tools and working data mounted as the publisher moves between Devstream and the Hub. */}
       {canOpenWorkspace && hasOpenedWorkspace && (
-        <div id={DEVSTREAM_WORKSPACE_ID} ref={workspaceRef} hidden={!showWorkspace}>
+        <div key={account?.session?.actor_id} id={DEVSTREAM_WORKSPACE_ID} ref={workspaceRef} hidden={!showWorkspace}>
           <WarehouseProvider>
             <HelpOverlayProvider>
               <Workspace platformHubLink={hubLink} />

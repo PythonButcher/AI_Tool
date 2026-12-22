@@ -1,5 +1,6 @@
 """Publisher-facing Devstream workflow for private Portal reports."""
 
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -25,6 +26,8 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from backend.analytics.query import describe_field, execute_query, source_bundle
 from backend.datastream_accounts import configure_test_accounts, private_path, read_settings
+from backend.datastream_admin import observe, ready, trace_headers
+from backend.db.backend_db import get_db_connection
 from backend.publishing_portal import (
     ApprovalStore, ProjectedColumn, _analytics_source, _authorized_dataset, _projection_type, projected_value,
 )
@@ -217,6 +220,17 @@ def register_devstream_reports(app: Flask, settings_file: Path, approvals_file: 
     if not settings.test_accounts:
         return
     resolve_identity = configure_test_accounts(app, settings_file, settings.test_accounts)
+    observe(app, "devstream", settings_file, settings.test_accounts)
+
+    @app.get("/api/ready")
+    def devstream_ready():
+        try:
+            with closing(get_db_connection()) as db:
+                db.execute("SELECT 1 FROM datahub_datasets LIMIT 1")
+        except sqlite3.Error:
+            return ready("devstream", False)
+        return ready("devstream")
+
     approvals = ApprovalStore(private_path(approvals_file))
     app.request_class = ProducerRequest
     bp = Blueprint("devstream_reports", __name__, url_prefix=API)
@@ -228,12 +242,12 @@ def register_devstream_reports(app: Flask, settings_file: Path, approvals_file: 
         principal = resolve_identity(request)
         if principal is None:
             raise PortalError(401, "authentication_required", "Sign in to review and release reports.")
-        if principal.actor_id != "dev" or not principal.can_publish:
+        if not principal.can_publish:
             raise PortalError(403, "publish_forbidden", "Publishing permission is required.")
         return principal
 
     def portal_post(path, command, files, expected_status, key=None):
-        headers = {"X-Datastream-CSRF": session["csrf_token"]}
+        headers = {"X-Datastream-CSRF": session["csrf_token"], **trace_headers(settings.test_accounts)}
         if key is not None:
             headers["Idempotency-Key"] = key
         cookie = app.config["SESSION_COOKIE_NAME"]

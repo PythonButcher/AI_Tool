@@ -55,7 +55,8 @@ def test_launcher_http(tmp_path, monkeypatch):
                    and local.request_status(url + DATA + "/datasets")[0] == 200):
             assert monotonic() < deadline, "Local Portal or routed Devstream API did not start"
             sleep(.5)
-        with Client(url, passwords, "dev") as dev, Client(url, passwords, "user") as reader:
+        with (Client(url, passwords, "dev") as dev, Client(url, passwords, "user") as reader,
+              Client(url, passwords, "admin") as admin):
             dev.call("GET", "/")
             dev.call("GET", "/?app=devstream")
             assert dev.call("GET", local.SESSION).json()["can_publish"]
@@ -64,11 +65,29 @@ def test_launcher_http(tmp_path, monkeypatch):
             saved = dev.save(item["workspace"], "Local example")
             assert dev.reopen(saved["dataset_id"])["full_data"] == [{"id": 1, "value": 42}]
             receipt, content = release_report(dev, "Local example")
+            assert receipt["publisher_actor_id"] == "dev"
+            admin.call("GET", "/?app=admin")
+            assert admin.call("GET", local.SESSION).json()["can_admin"]
+            assert all(cookie.path == "/api/publishing/v1" for cookie in admin.cookies)
+            path = "/api/publishing/v1/admin"
+            for denied in (reader, dev):
+                denied.call("GET", path + "/accounts", 403)
+            assert len(admin.call("GET", path + "/accounts").json()["accounts"]) == 3
+            services = admin.call("GET", path + "/monitoring").json()["services"]
+            assert [row["state"] for row in services] == ["healthy"] * 3, services
+            item = admin.upload("admin.csv", b"id,value\n1,45\n")
+            saved = admin.save(item["workspace"], "Administrator")
+            assert admin.reopen(saved["dataset_id"])["full_data"][0]["value"] == 45
+            own, _ = release_report(admin, "Private")
+            assert own["publisher_actor_id"] == "admin"
+            admin.call("POST", path + "/accounts/dev", json={"can_publish": False})
+            dev.call("POST", REPORTS + "/review", 403)
+            admin.call("POST", path + "/accounts/dev", json={"can_publish": True})
             reader.url = portal
             report = REPORTS + "/" + receipt["publication_id"]
             assert reader.call("GET", report).json()["title"] == "Local example"
             assert reader.call("GET", report + "/assets/excel").content == content
-            print("Local Hub, Devstream open, dev login, save/reopen, release and user download passed", ports)
+            print("Local Hub, admin health and permissions, both publishers, save/reopen and reader download passed", ports)
         return True
 
     local.launch(options, tmp_path, [sys.executable, "-m", "backend.publishing_portal", "--settings", str(settings)],

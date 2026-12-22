@@ -76,7 +76,7 @@ def _provider_messages(payload: dict[str, Any], result: dict[str, Any], mode: st
     history = payload.get("conversation_history")
     transcript = [
         {"role": item["role"], "content": item["content"][:1200],
-         "ai_commentary": str(item.get("ai_commentary") or "")[:1200]}
+         "ai_commentary": item["ai_commentary"][:1200] if isinstance(item.get("ai_commentary"), str) else ""}
         for item in (history[-6:] if isinstance(history, list) else [])
         if isinstance(item, dict) and item.get("role") in {"user", "assistant"}
         and isinstance(item.get("content"), str)

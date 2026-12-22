@@ -95,6 +95,13 @@ def test_boot_restart_and_offline_recovery(tmp_path):
             assert fields["title"] == "Sales by region"
             approval, manifest = approve_model(dev, dataset)
             receipt, attachment = release_report(dev, "Reviewed sales", approval)
+            with Client(hub, passwords, "admin") as admin:
+                admin.call("GET", "/?app=admin")
+                admin.call("GET", DATA + "/datasets")
+                services = admin.call("GET", PUBLISHING + "/admin/monitoring").json()["services"]
+                assert all(row["state"] == "healthy" for row in services), services
+                admin.call("POST", PUBLISHING + "/admin/accounts/dev", json={"can_publish": False})
+                dev.call("POST", REPORTS + "/review", 403)
             with pytest.raises(ValueError, match="in use"):
                 transfer(original, backup, restore=False)
         with stage(original) as (hub, portal), Client(hub, passwords, "dev") as dev:
@@ -109,6 +116,11 @@ def test_boot_restart_and_offline_recovery(tmp_path):
     with pytest.raises(ValueError, match="empty destination"):
         transfer(backup, restored, restore=True)
     with stage(restored) as (hub, portal), Client(hub, passwords, "dev") as dev:
+        with Client(hub, passwords, "admin") as admin:
+            dev.call("POST", REPORTS + "/review", 403)
+            changes = admin.call("GET", PUBLISHING + "/admin/events?action=change_account").json()["events"]
+            assert changes[0]["change"] == "can_publish=false"
+            admin.call("POST", PUBLISHING + "/admin/accounts/dev", json={"can_publish": True})
         model = dev.reopen(dataset)
         assert model["dataset"]["kind"] == "model" and model["full_data"] == rows
         assert len(model["analysis_context"]["relationship_ids"]) == 1

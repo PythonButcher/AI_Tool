@@ -1,6 +1,6 @@
 # Publishing Portal private reports v1
 
-All report routes are under /api/publishing/v1/reports. Use the same loopback host as the shared Datastream test session. The test publisher is dev and the only recipient on this path is user in the configured test tenant. The Portal derives both tenant and actor from the verified session. Cookie writes require X-Datastream-CSRF from the test-session response. Legacy [private snapshots](publishing_portal_table_snapshot.md) and Slipstream CSV publishing retain their existing routes and payloads.
+All report routes are under /api/publishing/v1/reports. Use the same loopback host as the shared Datastream test session. The test publishers are dev and admin. The only recipient on this path is user in the configured test tenant. The Portal derives both tenant and actor from the verified session. Cookie writes require X-Datastream-CSRF from the test-session response. Legacy [private snapshots](publishing_portal_table_snapshot.md) and Slipstream CSV publishing retain their existing routes and payloads.
 
 ## Review and release
 
@@ -38,6 +38,32 @@ The list item consists of receipt fields plus title, scope_label, as_of, source_
 - **RDL definition.** definition contains schema_version ("2016") and parameter_names. The intake profile requires SSRS 2016 ReportSections with Body, and rejects DTDs, processing instructions, embedded code, custom executable items and inline connection properties. Use shared data source references for definitions with sources. The Portal does not run RDL expressions, execute data-source queries or render layouts. Use the separately approved snapshot for a companion data preview. [Microsoft RDL reference](https://learn.microsoft.com/en-us/sql/reporting-services/reports/report-definition-language-ssrs?view=sql-server-ver17)
 
 All reads check the tenant and current View grant. Pinned reads and downloads also check the View grant of the selected version. Downloads contain the exact approved bytes with attachment disposition, nosniff and private, no-store caching. Report responses omit storage locators, source_id, source_revision and approval IDs. Existing reader links to snapshot publications can use the same publication and version IDs with this API.
+
+## Withdraw a release
+
+Use the owner's signed-in Python requests session `client`, the Hub origin `base`
+and the original release receipt dictionary `receipt`. Keep the expected version
+fixed across retries.
+
+```python
+api = base + "/api/publishing/v1"
+identity = client.get(api + "/test-session", timeout=10).json()
+result = client.post(f"{api}/reports/{receipt['publication_id']}/withdraw",
+    headers={"X-Datastream-CSRF": identity["csrf_token"]},
+    json={"expected_current_version_id": receipt["version_id"]}, timeout=10)
+result.raise_for_status()
+print(result.json())
+```
+
+HTTP 200 returns `publication_id`, `version_id` and UTC `withdrawn_at`.
+Repeating this request returns the same receipt. A stale version gets 409,
+an anonymous request 401, a reader or suspended publisher 403 and a different
+owner or tenant 404. The transaction clears the head and retains every release,
+attachment, snapshot, grant and retry record. Both libraries omit the publication.
+All current and pinned reads including older attachments and snapshot URLs return
+404. This also covers legacy table releases. A release replay cannot reopen the
+publication. Publish under a new ID to share again. Previously downloaded files
+remain on recipients' devices.
 
 ## Errors and retry
 

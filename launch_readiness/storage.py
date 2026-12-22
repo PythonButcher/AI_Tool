@@ -11,6 +11,7 @@ import sqlite3
 from pydantic import ValidationError
 
 from backend.datastream_accounts import private_path, read_settings
+from backend.datastream_admin import audit_path
 
 
 ACCOUNTS = "staging-accounts.json"
@@ -77,6 +78,8 @@ def transfer(source, destination, *, restore):
         tenant_accounts(source)
         for name in DATABASES:
             copy_database(source / name, destination / name)
+        if audit_path(source / ACCOUNTS).exists():
+            copy_database(audit_path(source / ACCOUNTS), audit_path(destination / ACCOUNTS))
         managed = destination / "managed"
         managed.mkdir()
         with closing(sqlite3.connect(destination / "catalog.db")) as db, db:

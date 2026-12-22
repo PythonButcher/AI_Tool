@@ -5,8 +5,9 @@ from datetime import timedelta
 from hashlib import sha256
 from hmac import compare_digest, digest
 from secrets import token_urlsafe
+from time import time
 
-from flask import Flask, Request, jsonify, request, session
+from flask import Flask, Request, g, jsonify, request, session
 
 from .snapshots import PortalError, Principal
 
@@ -38,9 +39,14 @@ def register_test_accounts(app: Flask, secret_key: str, verify: VerifyAccount) -
         if not local_request(req):
             return None
         username, proof = session.get("username"), session.get("credential_proof")
-        if not isinstance(username, str) or not isinstance(proof, str):
+        if not isinstance(username, str) or not isinstance(proof, str) or session.get("expires_at", 0) <= time():
             return None
         principal = verify(username, proof)
+        if principal and (session.get("tenant") != principal.tenant_id or
+                          session.get("version") != principal.session_version):
+            return None
+        if principal:
+            g.actor = principal.actor_id
         if principal and req.method not in {"GET", "HEAD", "OPTIONS"}:
             csrf = req.headers.get("X-Datastream-CSRF", "")
             if not csrf.isascii() or not compare_digest(csrf, session.get("csrf_token", "")):
@@ -48,7 +54,7 @@ def register_test_accounts(app: Flask, secret_key: str, verify: VerifyAccount) -
         return principal
 
     def session_response(principal: Principal):
-        return jsonify(**principal.model_dump(), csrf_token=session["csrf_token"])
+        return jsonify(**principal.model_dump(), csrf_token=session["csrf_token"], expires_at=session["expires_at"])
 
     @app.post("/api/publishing/v1/test-session")
     def sign_in():
@@ -67,7 +73,10 @@ def register_test_accounts(app: Flask, secret_key: str, verify: VerifyAccount) -
             raise PortalError(401, "invalid_test_credentials", "Test credentials were rejected.")
         session.clear()
         session.permanent = True
-        session.update(username=username, credential_proof=proof, csrf_token=token_urlsafe(32))
+        g.actor = username
+        session.update(username=username, credential_proof=proof, csrf_token=token_urlsafe(32),
+                       version=principal.session_version, tenant=principal.tenant_id,
+                       expires_at=int(time() + app.permanent_session_lifetime.total_seconds()))
         return session_response(principal)
 
     @app.get("/api/publishing/v1/test-session")

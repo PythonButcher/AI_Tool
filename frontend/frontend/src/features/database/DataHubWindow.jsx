@@ -40,7 +40,7 @@ function DatasetDetails({ source, onModelDataset, onPublishReport }) {
   const sourceHeading = useRef(null);
   const sourceId = source?.dataset_id;
   const canPublish = Boolean(
-    sourceId && account?.status === 'ready' && account.session?.can_publish && account.session.actor_id === 'dev',
+    sourceId && account?.status === 'ready' && account.session?.can_publish,
   );
   const publishUrl = sourceId && account?.portalUrl && account.status === 'ready' && account.session?.can_publish
     ? new URL(`publish?${new URLSearchParams({ dataset: sourceId })}`, account.portalUrl).href

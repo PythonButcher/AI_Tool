@@ -22,9 +22,11 @@ from pydantic import Field, StringConstraints, TypeAdapter, ValidationError
 
 from backend.analytics.query import AnalyticsError, execute_query, source_bundle
 from backend.datastream_accounts import (
-    PilotSettings, configure_test_accounts, private_path, provision_test_accounts, read_settings,
+    PilotSettings, configure_test_accounts, local_roles, private_path, provision_test_accounts, read_settings,
+    reset_admin_password,
 )
 from backend.db.backend_db import get_db_connection
+from backend.datastream_admin import observe, ready, register_admin
 from backend.repositories.saved_dataset_repository import get_saved_dataset
 from backend.services.saved_datasets import open_dataset
 from publishing_portal.backend.api import PortalRequest, create_app
@@ -92,7 +94,9 @@ def authenticate(request: Request, settings_file: Path) -> Principal | None:
     digest = sha256(token.encode("ascii")).hexdigest()
     settings = read_settings(settings_file)
     for entry in settings.credentials:
-        if settings.test_accounts and entry.tenant_id == settings.test_accounts.tenant_id and entry.actor_id in {"dev", "user"}:
+        if not entry.enabled:
+            continue
+        if settings.test_accounts and entry.tenant_id == settings.test_accounts.tenant_id and entry.actor_id in local_roles(settings.test_accounts):
             continue
         if compare_digest(digest, entry.token_sha256):
             return entry.principal()
@@ -115,7 +119,8 @@ def _may_read_datahub(settings: PilotSettings, tenant_id: str, actor_id: str, da
     assigned_tenant = settings.datahub_tenants.get(dataset_id)
     if assigned_tenant is not None:
         return assigned_tenant == tenant_id
-    return settings.test_accounts is not None and settings.test_accounts.tenant_id == tenant_id and actor_id == "dev"
+    accounts = settings.test_accounts
+    return bool(accounts and accounts.tenant_id == tenant_id and actor_id in local_roles(accounts) - {"user"})
 
 
 def _authorized_dataset(settings: PilotSettings, tenant_id: str, actor_id: str, dataset_id: str) -> dict | None:
@@ -151,7 +156,7 @@ def preview(spec: ApprovalSpec, settings: PilotSettings) -> TableSnapshot:
     if not any(
         credential.tenant_id == spec.tenant_id
         and credential.actor_id == spec.publisher_actor_id
-        and credential.can_publish
+        and credential.enabled and credential.can_publish
         for credential in settings.credentials
     ):
         raise ApprovalError("The approval requires a configured publisher in the dataset's tenant.")
@@ -320,6 +325,20 @@ def create_pilot_app(settings_file: Path, approvals_db: Path, releases_db: Path)
     browser_identity = None
     if settings.test_accounts:
         browser_identity = configure_test_accounts(app, settings_file, settings.test_accounts)
+        observe(app, "publishing", settings_file, settings.test_accounts)
+        register_admin(app, settings_file, settings.test_accounts, resolve_identity,
+                       app.config.setdefault("MONITOR_PORTS", {}))
+
+    @app.get("/api/publishing/v1/ready")
+    def publishing_ready():
+        try:
+            read_settings(settings_file)
+            for path, table in ((approvals_db, "approved_tables"), (releases_db, "publications")):
+                with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+                    db.execute(f"SELECT 1 FROM {table} LIMIT 1")
+        except (sqlite3.Error, ValueError, OSError):
+            return ready("publishing", False)
+        return ready("publishing")
 
     def publisher() -> Principal:
         principal = resolve_identity(request)
@@ -390,6 +409,7 @@ def main() -> None:
     parser.add_argument("--settings", required=True, type=Path)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init-test-accounts")
+    commands.add_parser("reset-admin-password", help="offline recovery for an existing active administrator")
     preview_parser = commands.add_parser("preview")
     preview_parser.add_argument("spec", type=Path)
     approve_parser = commands.add_parser("approve")
@@ -403,6 +423,10 @@ def main() -> None:
     args = parser.parse_args()
     try:
         settings_file = private_path(args.settings)
+        if args.command == "reset-admin-password":
+            reset_admin_password(settings_file)
+            print("Read the new credential privately in the adjacent .admin-reset.txt file.")
+            return
         if args.command == "init-test-accounts":
             for username, password in provision_test_accounts(settings_file).items():
                 print(f"{username}: {password}")

@@ -11,13 +11,14 @@ import sys
 from threading import Thread
 import time
 
-from flask import Flask, jsonify, request, send_from_directory, session
+from flask import Flask, g, jsonify, request, send_from_directory, session
 import pandas as pd
 from werkzeug.exceptions import NotFound
 from werkzeug.serving import make_server
 
-from backend.datastream_accounts import private_path, verify_test_account
+from backend.datastream_accounts import private_path, upgrade_test_accounts, verify_test_account
 from backend.datastream_local import port_number
+from backend.datastream_admin import ready as health_response
 from backend.db import backend_db
 from backend.publishing_portal import authenticate, create_pilot_app
 from backend.routes.export import export_data
@@ -66,11 +67,14 @@ def restrict_devstream(app, settings_file, accounts):
         else:
             principal = verify_test_account(settings_file, accounts, session.get("username", ""),
                                             session.get("credential_proof", ""))
+            if principal and (session.get("expires_at", 0) <= time.time() or session.get("tenant") != principal.tenant_id or
+                              session.get("version") != principal.session_version):
+                principal = None
         if principal is None:
             return jsonify(code="authentication_required"), 401
-        if (principal.tenant_id != accounts.tenant_id or principal.actor_id != "dev"
-                or not principal.can_publish):
+        if principal.tenant_id != accounts.tenant_id or not getattr(principal, "can_open_devstream", False):
             return jsonify(code="publish_forbidden"), 403
+        g.actor = principal.actor_id
         if not bearer and request.method not in {"GET", "HEAD", "OPTIONS"}:
             # Ordinary Hub forms send Origin. Publishing also enforces its own CSRF token.
             token = request.headers.get("X-Datastream-CSRF", "")
@@ -88,7 +92,9 @@ def restrict_devstream(app, settings_file, accounts):
 
 def applications(root, hub_port, portal_port):
     settings_file = root / ACCOUNTS
-    accounts = tenant_accounts(root, initialize=True)
+    tenant_accounts(root, initialize=True)
+    upgrade_test_accounts(settings_file)
+    accounts = tenant_accounts(root)
     configure_storage(root)
     # Legacy provider modules require nonempty values at import. Their routes are disabled.
     os.environ.update(OPENAI_API_KEY="disabled", GEMINI_API_KEY="disabled", PYTHON_DOTENV_DISABLED="1",
@@ -105,29 +111,25 @@ def applications(root, hub_port, portal_port):
         app.config.update(SESSION_COOKIE_NAME=f"datastream_staging_{hub_port}", SESSION_COOKIE_PATH="/api")
     restrict_devstream(devstream, settings_file, accounts)
 
-    @devstream.get("/api/ready")
-    def devstream_ready():
-        with closing(backend_db.get_db_connection()) as db:
-            db.execute("SELECT 1 FROM datahub_datasets LIMIT 1")
-        return jsonify(service="devstream")
+    publishing.config["MONITOR_PORTS"].update(hub=hub_port, devstream=hub_port, publishing=portal_port)
 
-    @publishing.get(f"{PUBLISHING}/ready")
-    def publishing_ready():
-        tenant_accounts(root)
-        for name, table in (("approvals", "approved_tables"), ("releases", "publications")):
-            with closing(sqlite3.connect((root / f"{name}.db").as_uri() + "?mode=ro", uri=True)) as db:
-                db.execute(f"SELECT 1 FROM {table} LIMIT 1")
-        return jsonify(service="publishing")
+    @publishing.before_request
+    def check_binding():
+        if request.endpoint == "publishing_ready":
+            try:
+                tenant_accounts(root)
+            except (OSError, ValueError):
+                return health_response("publishing", False)
 
     return devstream, publishing
 
 
 def site(name, port, directory, publishing, devstream=None):
-    web = Flask(name, static_folder=None)
+    web = Flask(__name__, static_folder=None)
 
     @web.get("/ready")
     def ready():
-        return jsonify(service=name), 200 if (directory / "index.html").is_file() else 503
+        return health_response(name, (directory / "index.html").is_file())
 
     @web.get("/", defaults={"path": "index.html"})
     @web.get("/<path:path>")

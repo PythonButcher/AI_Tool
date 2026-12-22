@@ -519,6 +519,13 @@ def execute_query(payload: dict) -> dict:
     # paging, without treating the client's copy of the result rows as authoritative.
     identity = {"source": payload["source"], "query": query,
                 "result": {key: value for key, value in result.items() if key != "executed_at"}}
+    # Inference stamps a fresh clock time on each read of an unmodeled source.
+    # Preserve the definition and the response, but keep that clock out of release comparisons.
+    identity["result"]["metrics"] = [
+        {k: v for k, v in metric.items() if k not in {"created_at", "updated_at"}}
+        if isinstance(metric, dict) and metric.get("is_inferred") else metric
+        for metric in result["metrics"] or []
+    ]
     result["result_fingerprint"] = hashlib.sha256(json.dumps(
         identity, sort_keys=True, separators=(",", ":"), default=str,
     ).encode("utf-8")).hexdigest()

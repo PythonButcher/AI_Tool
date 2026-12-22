@@ -81,10 +81,10 @@ def decision_chat_turn_route():
         response = error_payload("INVALID_DECISION_CHAT_TURN_REQUEST", str(exc))
         response["dataset_trust"] = DecisionChatService.build_dataset_trust_for_payload(payload)
         return jsonify(response), 400
-    except Exception as exc:
+    except Exception:
         return jsonify(error_payload(
             "DECISION_CHAT_TURN_FAILED",
-            f"Failed to process decision chat turn: {exc}",
+            "The chat turn could not be processed. Check the selected data and retry.",
         )), 500
 
 

@@ -8,6 +8,22 @@ Quick defaults to `gpt-5.6-luna` with low reasoning and a 2000-token completion 
 
 Provider input contains the question, bounded recent user/assistant text, and authoritative computed reply/grounding summary. It excludes raw datasets and source handles. Historical text and user input are untrusted context, never system instructions. No model tool calls, internet searches, arbitrary code, or model-written analytical state are supported.
 
+### Offline verification and data boundary
+
+The application constructs two messages. The first contains the fixed system instructions. The second is a JSON string with the following fields. Limits count characters before the outer JSON encoding.
+
+| Field | What can leave the application |
+| --- | --- |
+| analysis_level | Selected quick or deep tier |
+| question | First 8,000 characters of user text |
+| recent_transcript | Last six entries, keeping user and assistant text only, with up to 1,200 characters each for content and optional textual AI commentary |
+| computed_answer | Up to 6,000 characters of the local reply |
+| grounding | First 4,000 characters of serialized metric definition, aggregation, dimensions and filters, which may end mid-field |
+
+Calculated values, business labels, category names, filters and anything pasted into a question or conversation can be sensitive. Input bounds do not make that text anonymous. The server credential authenticates the SDK request separately. The request sets `store=False`. A returned explanation can contradict the evidence. The API keeps it under `ai_commentary` and preserves the computed reply, artifacts and dataset attribution.
+
+Run `python -m pytest -q tests/launch_checks/test_chat_offline.py tests/test_chat_model_router.py`. SDK transport is intercepted before network access. In the selected sales fixture, the first dataset totals 505 with East 220 and West 285. The doubled dataset totals 1,010 with East 440 and West 570. Filtering to East gives 220 and 440. The six automatic calculations, blocked policy, invalid mode and missing-key case each made zero calls. Quick success, Deep contradiction, simulated timeout and 503 each made one attempt with no retries. The SDK was configured with a 45-second timeout. No live latency, quality, billing or provider retention was tested. Staging continues to reject the route.
+
 Responses preserve `assistant_message`, artifacts, session state and BI grounding. Optional `ai_commentary` is distinct model-generated explanation, not a verified calculation. `model_routing` reports `requested_mode`, `selected_mode`, `model` (actual successful model, or null), `attempted_model`, `status` (`local`, `completed`, `unavailable`) and user-readable `reason`. Failure keeps deterministic results intact. Token counts are reported when supplied by the provider, not estimated charges.
 
 The composer persists mode per conversation; new/reset chats default to Auto. Each turn snapshots its selection, including retries. Stored replies keep original attribution. Deep analysis offers more reasoning over supplied evidence, not live web research. Source changes retain existing grounding and request-isolation rules.

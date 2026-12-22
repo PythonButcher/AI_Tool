@@ -511,7 +511,7 @@ export default function AnalyticsShell({ onOpenAiChat, onOpenGallery, onOpenAiCh
   const inspected = board.items.find(item => item.id === selectedTile);
   const resultIsCurrent = !!result && querySignature(resultConfig) === querySignature(draft);
   const canPublishReport = Boolean(
-    account?.status === 'ready' && account.session?.can_publish && account.session.actor_id === 'dev',
+    account?.status === 'ready' && account.session?.can_publish,
   );
   const analyticsPublishRequest = useMemo(() => {
     const reportTitle = (resultConfig?.title || draft.title || 'Analytics report').trim() || 'Analytics report';

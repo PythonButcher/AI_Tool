@@ -199,10 +199,11 @@ def prepare_dependencies(python: Path, slipstream: Path, context_ledger: Path, o
 
 
 def prepare_accounts(data: Path) -> Path:
-    from backend.datastream_accounts import provision_test_accounts
+    from backend.datastream_accounts import provision_test_accounts, upgrade_test_accounts
 
     settings = data / "test-accounts.json"
     if settings.is_file():
+        upgrade_test_accounts(settings)
         return settings
     credentials = data / "test-account-passwords.txt"
     with TemporaryDirectory(prefix="accounts-", dir=data) as staging:
